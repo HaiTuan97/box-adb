@@ -4,7 +4,7 @@
 
 > Yes, the benchmark is unfair. So is waiting 3 seconds for a UI dump.
 
-`Rust · edition 2024` · `macOS + Android` · `8 crates` · `30 MCP tools` · `2 devices` · `56 tests` · `483× best case`
+`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `30 MCP tools` · `2 devices` · `96 tests` · `483× best case`
 
 [English](README.md) · [Tiếng Việt](README.vi.md)
 
@@ -91,42 +91,49 @@ Requirements: a recent Rust toolchain (the workspace uses edition 2024), a runni
 ```sh
 git clone git@github.com:bizbox-asia/box-adb.git
 cd box-adb
-cargo build --release --locked
+./scripts/build-box-adb-release.sh
 ```
 
 Everyday commands:
 
 ```sh
 # devices and aliases
-./target/release/box-device-cli devices
-./target/release/box-device-cli alias set pixel5 08101FDD4000BP
-./target/release/box-device-cli status pixel5
+./target/release/box-adb device devices
+./target/release/box-adb device alias set pixel5 08101FDD4000BP
+./target/release/box-adb device status pixel5
 
 # apps and input
-./target/release/box-device-cli apps
-./target/release/box-device-cli launch com.instagram.barcelona pixel5
-./target/release/box-device-cli type "Xin chào 👋" pixel5
+./target/release/box-adb device apps
+./target/release/box-adb device launch com.instagram.barcelona pixel5
+./target/release/box-adb device type "Xin chào 👋" pixel5
 
 # files and UI
-./target/release/box-device-cli ls /sdcard/Download
-./target/release/box-device-cli pull /sdcard/Download/photo.jpg
-./target/release/box-device-cli install app.apk
-./target/release/box-device-cli dump-ui pixel5
-./target/release/box-device-cli find-text "Threads" pixel5
+./target/release/box-adb device ls /sdcard/Download
+./target/release/box-adb device pull /sdcard/Download/photo.jpg
+./target/release/box-adb device install app.apk
+./target/release/box-adb device dump-ui pixel5
+./target/release/box-adb device find-text "Threads" pixel5
 ```
 
 ### From a release bundle
 
-Release bundles ship binaries and documentation only — no source code:
+Each release archive contains one `box-adb` executable for its platform, with the Android ARM64 agent embedded. Extract the archive with its license files. Platform Tools supplies the ADB server.
 
-| Folder | Contents |
-| :--- | :--- |
-| `macos-universal/bin/` | `box-device-cli`, `box-device-mcp`, `box-mirror` |
-| `linux-x86_64/bin/` | `box-device-cli`, `box-device-mcp` |
-| `windows-x86_64/bin/` | `box-device-cli.exe`, `box-device-mcp.exe` |
-| `android/` | `libbox_device_agent.so`, `classes.dex` |
+```sh
+./box-adb devices -l
+./box-adb device --version
+./box-adb device status pixel5
+./box-adb mcp
+./box-adb mirror --serial pixel5
+```
 
-Put the host binaries on your `PATH`, copy the Android files to `~/.config/box-remote/`, then register `box-device-mcp` with your MCP host.
+Use `box-adb.exe` on Windows. Screen mirror works across macOS (VideoToolbox), Windows, and Linux (static OpenH264). ADB commands retain Platform Tools syntax, output, and exit status — and `-s <alias>` / `ANDROID_SERIAL=<alias>` resolve saved aliases automatically. For zero-friction migration, add `alias adb="box-adb"` and `alias scrcpy="box-adb mirror"` (or symlink `adb`/`scrcpy` to `box-adb`). Set `BOX_ADB_ADB_PATH` if the official ADB executable lives outside `PATH`. Connect an Android device with USB debugging enabled.
+
+The OpenCode installer accepts `BOX_ADB_INSTALL_BINARY=/path/to/box-adb ./install-opencode-mcp.sh`. It installs the unified binary and compatibility links for the old command names. Existing aliases stay in `~/.config/box-remote/devices.conf`.
+
+When upgrading a device that has an older Box agent running, close the legacy mirror and run `box-adb device upgrade-agent SERIAL_OR_ALIAS`. It hands off Android's UI automation session on the selected device.
+
+Build a release with `./scripts/build-box-adb-release.sh macos-universal` or pass a Linux/Windows Rust target with its linker configured. The script builds Android DEX and JNI before the host executable and records their shared build ID.
 
 ## MCP server
 
@@ -141,8 +148,7 @@ The MCP server exposes **30 tools**:
 - **Ports** (3): `box_reverse_list`, `box_reverse_add`, `box_reverse_remove`
 
 ```sh
-cargo build -p box-device-mcp --release
-./install-opencode-mcp.sh
+BOX_ADB_INSTALL_BINARY="$PWD/target/release/box-adb" ./install-opencode-mcp.sh
 ```
 
 ## Using with a2a
@@ -164,10 +170,24 @@ a2a send pixel5-mac "snapshot the UI and tap the Like button"
 
 Docs: [a2a.bizbox.asia](https://a2a.bizbox.asia)
 
+## Documentation
+
+- [`CLI_MATRIX.md`](CLI_MATRIX.md) — `adb` | `scrcpy` | `box-adb` CLI matrix, OS support & migration guide
+- [`BENCHMARK.md`](BENCHMARK.md) — measured numbers and methods
+- [`DEVICES.md`](DEVICES.md) — supported devices, aliases and apps
+- [`ROADMAP_PLAN.md`](ROADMAP_PLAN.md) — feature roadmap
+- [`TEST_CASES.md`](TEST_CASES.md) — test plan and cases
+
 ## Testing
 
 ```sh
 cargo test --workspace --locked
 ```
 
-**56 passed, 0 failed, 14 ignored** — the ignored tests need a real device.
+See [TEST_CASES.md](TEST_CASES.md) for device tests and release acceptance checks.
+
+## License
+
+`box-adb` itself is copyright © Bizbox Asia.
+
+The release uses Android SDK Platform Tools installed on the host. AOSP ADB and libusb licensing information applies to that separately obtained distribution. Component attributions are recorded in [NOTICE](NOTICE).
