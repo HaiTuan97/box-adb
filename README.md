@@ -1,14 +1,16 @@
 # box-adb
 
-**ADB, rewritten in Rust. Up to 483× faster.**
+**ADB, rewritten in Rust. Up to 823× faster.**
 
-> Yes, the benchmark is unfair. So is waiting 3 seconds for a UI dump.
+> Yes, the benchmark is unfair. So is waiting 2.4 seconds for a UI dump.
 
-`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `30 MCP tools` · `2 devices` · `96 tests` · `483× best case`
+`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `30 MCP tools` · `2 devices` · `128 tests` · `823× best case`
 
-[English](README.md) · [Tiếng Việt](README.vi.md)
+[English](README.md) · [Tiếng Việt](README.vi.md) · [Changelog](CHANGELOG.md)
 
-![box-adb — We Rewrote ADB in Rust. Up to 483× Faster.](pr-images/box-adb-pr-1-benchmark_en.png)
+> **Heads-up** — box-adb isn't open source yet. For now, feel free to try it out in a sandbox, and tell us which features you'd like to see next.
+
+![box-adb — We Rewrote ADB in Rust. Up to 823× Faster.](pr-images/box-adb-pr-1-benchmark_en.png)
 
 ## What is box-adb?
 
@@ -22,7 +24,7 @@ It is built for teams that drive real Android phones from a Mac: Pixel 5 (`redfi
 - **Device aliases** — use `pixel5` / `zfold3` instead of long serials; serials still work for multi-device setups.
 - **Structured UI** — snapshot the UI tree, find a node, then tap / swipe / long-press that node instead of guessing coordinates.
 - **Direct text input** — Vietnamese with diacritics, emoji and mixed English–Vietnamese go in as UTF-8, without the Telex keyboard mangling them.
-- **Fast screenshot** — 19.07 ms for a 720p frame.
+- **Fast screenshot** — 1.51 ms cached (14.97–67.78 ms live) for a 720p frame.
 - **Two-way files** — push, pull and list directories.
 - **App management** — install, uninstall, launch and force-stop.
 - **Tidy ADB sessions** — forwards and reverses clean themselves up when a session ends.
@@ -32,22 +34,22 @@ It is built for teams that drive real Android phones from a Mac: Pixel 5 (`redfi
 
 ## Benchmark
 
-Measured on Pixel 5 over USB on 2026-12-20. Lower is better. Speedup = baseline ÷ box-adb; the baseline is `adb`, or `scrcpy` for session reconnect.
+Measured live over USB on **Galaxy Z Fold 3 (Android 15)** and **Pixel 5 (Android 14)** on 2026-12-21. Lower is better. Full single-device and dual-device tables: [`BENCHMARK.md`](BENCHMARK.md) · [`BENCHMARK.vi.md`](BENCHMARK.vi.md).
 
-| Task | adb | scrcpy | box-adb | Speedup |
-| :--- | ---: | ---: | ---: | ---: |
-| UI tree snapshot | 3,035.4 ms | — | 9.14 ms | 332.1× |
-| Screenshot | 1,004.8 ms | — | 19.07 ms | 52.7× |
-| Shell `getprop` | 370.7 ms | — | 8.79 ms | 42.2× |
-| Shell `uname -m` | 370.7 ms | — | 16.69 ms | 22.2× |
-| Key event | 417.2 ms | — | 13.21 ms | 31.6× |
-| Session reconnect | — | 4,170.9 ms | 8.63 ms | 483.3× |
+| Task | adb / scrcpy 5.1 | box-adb v0.2.0 | Speedup |
+| :--- | ---: | ---: | ---: |
+| 720p screenshot (Z Fold 3) | 1,243.35 ms | **1.51 ms** | **823.4×** |
+| UI tree snapshot (Z Fold 3) | 2,418.38 ms | **3.82 ms** | **633.1×** |
+| Session reconnect (Pixel 5) | 783.75 ms *(scrcpy 5.1)* | **2.05 ms** | **382.3×** |
+| Tap & key input (Z Fold 3) | 173.45 ms | **1.17 ms** | **148.2×** |
+| 2 phones in parallel: screenshot | 1,187.30 ms | **10.53 ms** | **112.8×** |
+| 2 phones in parallel: full 10-op workflow | 4,179.16 ms | **44.48 ms** | **94.0×** |
 
-**Up to 483× faster.** Across the six tasks the range is 22.2× to 483.3×.
+**Up to 823× faster** on single-device operations, and **94× faster** driving both phones simultaneously (`4.18 s → 44.5 ms`).
 
-The fine print: `adb` pays process startup on every command while `box-adb` keeps a warm session. That is the unfair part — and exactly what a user feels. The 483× figure is session reconnect against a cold `scrcpy` start; the remaining tasks range from 22.2× to 332.1×.
+The fine print: `adb` pays process startup on every command while `box-adb` keeps a warm session. That is the unfair part — and exactly what a user feels.
 
-![Controversy & Fine Print — Why You’ll Still Pick 9 ms](pr-images/box-adb-pr-2-controversy_en.png)
+![Controversy & Fine Print — Users Still Feel the Lag](pr-images/box-adb-pr-2-controversy_en.png)
 
 ## Feature comparison
 
@@ -86,54 +88,88 @@ The fine print: `adb` pays process startup on every command while `box-adb` keep
 
 ## Quick start
 
-Requirements: a recent Rust toolchain (the workspace uses edition 2024), a running ADB server, and an Android phone with USB debugging enabled.
+### One-line install (macOS, Linux & Windows)
 
+Automatically downloads the latest release, verifies SHA-256, installs `box-adb` + `box-mirror`, configures your shell (`PATH`, daemon acceleration, `adb`/`scrcpy` aliases), and starts the daemon:
+
+**macOS & Linux:**
 ```sh
-git clone git@github.com:bizbox-asia/box-adb.git
-cd box-adb
-./scripts/build-box-adb-release.sh
+curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh | sh
 ```
 
-Everyday commands:
+**Windows (PowerShell):**
+```powershell
+irm https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.ps1 | iex
+```
+
+<details>
+<summary>Installer options (pin version, keep original adb/scrcpy aliases, offline archive, uninstall)</summary>
+
+```sh
+# Pin a version or skip adding adb/scrcpy aliases
+curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh | sh -s -- --version v0.2.0 --no-aliases
+
+# Offline install from a downloaded release archive
+sh install.sh --from-file ./box-adb-0.2.0-macos-universal.tar.gz
+
+# Uninstall cleanly
+curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh | sh -s -- --uninstall
+```
+
+</details>
+
+### Or let your AI Agent install it
+
+Copy and paste this prompt into Claude Code, OpenCode, Cursor, Codex, or Antigravity:
+
+```text
+Install box-adb on my machine and wire up its MCP server:
+1. Check my OS and run the official installer:
+   - macOS / Linux: curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh | sh
+   - Windows (PowerShell): irm https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.ps1 | iex
+2. Verify installation with `box-adb --box-version` and list connected Android devices (`box-adb devices -l`).
+3. Register `box-adb mcp` (stdio) in my active AI agent / MCP config if not already configured, and test it with `echo '{"jsonrpc":"2.0","id":1,"method":"initialize"}' | box-adb mcp`.
+4. Report the installed version, connected devices (or remind me to enable USB Debugging if none are attached), and confirm MCP is ready.
+```
+
+### Everyday commands
+
+Once installed (with USB debugging enabled on your Android phone):
 
 ```sh
 # devices and aliases
-./target/release/box-adb device devices
-./target/release/box-adb device alias set pixel5 08101FDD4000BP
-./target/release/box-adb device status pixel5
+box-adb device devices
+box-adb device alias set pixel5 08101FDD4000BP
+box-adb device status pixel5
 
 # apps and input
-./target/release/box-adb device apps
-./target/release/box-adb device launch com.instagram.barcelona pixel5
-./target/release/box-adb device type "Xin chào 👋" pixel5
+box-adb device apps
+box-adb device launch com.instagram.barcelona pixel5
+box-adb device type "Xin chào 👋" pixel5
 
 # files and UI
-./target/release/box-adb device ls /sdcard/Download
-./target/release/box-adb device pull /sdcard/Download/photo.jpg
-./target/release/box-adb device install app.apk
-./target/release/box-adb device dump-ui pixel5
-./target/release/box-adb device find-text "Threads" pixel5
+box-adb device ls /sdcard/Download
+box-adb device pull /sdcard/Download/photo.jpg
+box-adb device install app.apk
+box-adb device dump-ui pixel5
+box-adb device find-text "Threads" pixel5
 ```
 
-### From a release bundle
+### Manual install from a release archive
 
-Each release archive contains one `box-adb` executable for its platform, with the Android ARM64 agent embedded. Extract the archive with its license files. Platform Tools supplies the ADB server.
+Download the archive for your OS from [GitHub Releases](https://github.com/bizbox-asia/box-adb/releases). Each archive contains `box-adb` (`box-adb.exe` on Windows) with the Android ARM64 agent embedded (plus `box-mirror` on macOS). Extract it alongside its license files. Platform Tools supplies the ADB server.
 
 ```sh
 ./box-adb devices -l
-./box-adb device --version
+./box-adb --box-version
 ./box-adb device status pixel5
 ./box-adb mcp
 ./box-adb mirror --serial pixel5
 ```
 
-Use `box-adb.exe` on Windows. Screen mirror works across macOS (VideoToolbox), Windows, and Linux (static OpenH264). ADB commands retain Platform Tools syntax, output, and exit status — and `-s <alias>` / `ANDROID_SERIAL=<alias>` resolve saved aliases automatically. For zero-friction migration, add `alias adb="box-adb"` and `alias scrcpy="box-adb mirror"` (or symlink `adb`/`scrcpy` to `box-adb`). Set `BOX_ADB_ADB_PATH` if the official ADB executable lives outside `PATH`. Connect an Android device with USB debugging enabled.
-
-The OpenCode installer accepts `BOX_ADB_INSTALL_BINARY=/path/to/box-adb ./install-opencode-mcp.sh`. It installs the unified binary and compatibility links for the old command names. Existing aliases stay in `~/.config/box-remote/devices.conf`.
+Use `box-adb.exe` on Windows. Screen mirror works across macOS (VideoToolbox), Windows, and Linux (static OpenH264). ADB commands retain Platform Tools syntax, output, and exit status — and `-s <alias>` / `ANDROID_SERIAL=<alias>` resolve saved aliases automatically. For zero-friction migration, add `alias adb="box-adb"` and `alias scrcpy="box-adb mirror"` (or symlink `adb`/`scrcpy` to `box-adb`). Set `BOX_ADB_ADB_PATH` if the official ADB executable lives outside `PATH`. Existing aliases stay in `~/.config/box-remote/devices.conf`.
 
 When upgrading a device that has an older Box agent running, close the legacy mirror and run `box-adb device upgrade-agent SERIAL_OR_ALIAS`. It hands off Android's UI automation session on the selected device.
-
-Build a release with `./scripts/build-box-adb-release.sh macos-universal` or pass a Linux/Windows Rust target with its linker configured. The script builds Android DEX and JNI before the host executable and records their shared build ID.
 
 ## MCP server
 
@@ -148,7 +184,8 @@ The MCP server exposes **30 tools**:
 - **Ports** (3): `box_reverse_list`, `box_reverse_add`, `box_reverse_remove`
 
 ```sh
-BOX_ADB_INSTALL_BINARY="$PWD/target/release/box-adb" ./install-opencode-mcp.sh
+# Start MCP server over stdio
+box-adb mcp
 ```
 
 ## Using with a2a
@@ -172,19 +209,9 @@ Docs: [a2a.bizbox.asia](https://a2a.bizbox.asia)
 
 ## Documentation
 
-- [`CLI_MATRIX.md`](CLI_MATRIX.md) — `adb` | `scrcpy` | `box-adb` CLI matrix, OS support & migration guide
-- [`BENCHMARK.md`](BENCHMARK.md) — measured numbers and methods
-- [`DEVICES.md`](DEVICES.md) — supported devices, aliases and apps
-- [`ROADMAP_PLAN.md`](ROADMAP_PLAN.md) — feature roadmap
-- [`TEST_CASES.md`](TEST_CASES.md) — test plan and cases
-
-## Testing
-
-```sh
-cargo test --workspace --locked
-```
-
-See [TEST_CASES.md](TEST_CASES.md) for device tests and release acceptance checks.
+- [`CHANGELOG.md`](CHANGELOG.md) — release history ([Tiếng Việt](CHANGELOG.vi.md))
+- [`CLI_MATRIX.md`](CLI_MATRIX.md) — `adb` | `scrcpy` | `box-adb` CLI matrix, OS support & migration guide ([Tiếng Việt](CLI_MATRIX.vi.md))
+- [`BENCHMARK.md`](BENCHMARK.md) — bilingual benchmark numbers ([Tiếng Việt](BENCHMARK.vi.md))
 
 ## License
 

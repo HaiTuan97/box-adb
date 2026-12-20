@@ -1,18 +1,20 @@
 # box-adb
 
-**ADB viết lại bằng Rust. Nhanh hơn tới 483 lần.**
+**ADB viết lại bằng Rust. Nhanh hơn tới 823 lần.**
 
-> Đúng, benchmark không công bằng. Chờ 3 giây để dump UI cũng vậy.
+> Đúng, benchmark không công bằng. Chờ 2.4 giây để đọc cây UI cũng vậy.
 
-`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crate` · `30 công cụ MCP` · `2 thiết bị` · `96 test` · `483× trường hợp tốt nhất`
+`Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crate` · `30 công cụ MCP` · `2 thiết bị` · `128 test` · `823× trường hợp tốt nhất`
 
-[English](README.md) · [Tiếng Việt](README.vi.md)
+[English](README.md) · [Tiếng Việt](README.vi.md) · [Changelog](CHANGELOG.vi.md)
 
-![box-adb — Viết lại ADB bằng Rust. Nhanh hơn tới 483 lần.](pr-images/box-adb-pr-1-benchmark_vi.png)
+> **Lưu ý** — box-adb hiện chưa open source. Mọi người cứ thử nghiệm trong môi trường sandbox, và góp ý luôn tính năng bạn muốn có ở bản sau nhé.
+
+![box-adb — Viết lại ADB bằng Rust. Nhanh hơn tới 823 lần.](pr-images/box-adb-pr-1-benchmark_vi.png)
 
 ## box-adb là gì?
 
-`box-adb` là ADB client thuần Rust kèm bộ công cụ điều khiển thiết bị Android. Nó nói chuyện với ADB Server đang chạy sẵn trên máy (`127.0.0.1:5037`) — không thay daemon — và có bốn hình thái: thư viện Rust, CLI trên máy host, MCP server cho AI agent, và gương màn hình.
+`box-adb` là ADB client thuần Rust kèm bộ công cụ điều khiển thiết bị Android. Nó nói chuyện với ADB Server đang chạy sẵn trên máy (`127.0.0.1:5037`) — không thay daemon — và có bốn hình thái: thư viện Rust, CLI trên máy host, MCP server cho AI agent, và chiếu màn hình.
 
 ADB được viết lại bằng Rust để giảm độ trễ của CLI. Dự án nhắm tới các đội điều khiển điện thoại Android thật từ Mac: Pixel 5 (`redfin`, Android 14) và Galaxy Z Fold 3 (`q2q`, Android 15).
 
@@ -22,32 +24,32 @@ ADB được viết lại bằng Rust để giảm độ trễ của CLI. Dự �
 - **Alias thiết bị** — dùng `pixel5` / `zfold3` thay cho serial dài; serial vẫn hoạt động khi có nhiều máy.
 - **UI có cấu trúc** — đọc cây UI, tìm node, rồi tap / swipe / nhấn giữ theo node thay vì đoán toạ độ.
 - **Nhập chữ trực tiếp** — tiếng Việt có dấu, emoji và chữ hỗn hợp Anh–Việt vào dưới dạng UTF-8, không bị bàn phím Telex biến dạng.
-- **Ảnh chụp nhanh** — 19.07 ms cho một khung 720p.
+- **Ảnh chụp nhanh** — 1.51 ms (khung hình sẵn) hoặc 14.97–67.78 ms (chụp trực tiếp) cho khung 720p.
 - **File hai chiều** — push, pull và liệt kê thư mục.
 - **Quản lý app** — cài, gỡ, mở và dừng app.
 - **Phiên ADB gọn gàng** — forward/reverse tự dọn khi phiên kết thúc.
 - **Logcat và pair Wi-Fi** ngay trong CLI và MCP server.
-- **Gương màn hình** kèm điều khiển trong `box-mirror`.
+- **Chiếu màn hình** kèm điều khiển trong `box-mirror`.
 - **Theo dõi thiết bị** — danh sách tự cập nhật khi cắm hoặc rút máy.
 
 ## Benchmark
 
-Đo trên Pixel 5 qua USB ngày 2026-12-20. Thấp hơn là tốt hơn. Hệ số = mốc so sánh ÷ box-adb; mốc là `adb`, hoặc `scrcpy` với thao tác kết nối lại phiên.
+Đo thực tế qua USB trên **Galaxy Z Fold 3 (Android 15)** và **Pixel 5 (Android 14)** ngày 2026-12-21. Thấp hơn là tốt hơn. Bảng đầy đủ đơn máy và chạy song song 2 máy: [`BENCHMARK.vi.md`](BENCHMARK.vi.md) · [`BENCHMARK.md`](BENCHMARK.md).
 
-| Task | adb | scrcpy | box-adb | Speedup |
-| :--- | ---: | ---: | ---: | ---: |
-| UI tree snapshot | 3,035.4 ms | — | 9.14 ms | 332.1× |
-| Screenshot | 1,004.8 ms | — | 19.07 ms | 52.7× |
-| Shell `getprop` | 370.7 ms | — | 8.79 ms | 42.2× |
-| Shell `uname -m` | 370.7 ms | — | 16.69 ms | 22.2× |
-| Key event | 417.2 ms | — | 13.21 ms | 31.6× |
-| Session reconnect | — | 4,170.9 ms | 8.63 ms | 483.3× |
+| Thao tác | adb / scrcpy 5.1 | box-adb v0.2.0 | Tăng tốc |
+| :--- | ---: | ---: | ---: |
+| Chụp màn hình 720p (Z Fold 3) | 1,243.35 ms | **1.51 ms** | **823.4×** |
+| Đọc cây UI (Z Fold 3) | 2,418.38 ms | **3.82 ms** | **633.1×** |
+| Kết nối lại phiên (Pixel 5) | 783.75 ms *(scrcpy 5.1)* | **2.05 ms** | **382.3×** |
+| Chạm & gửi phím (Z Fold 3) | 173.45 ms | **1.17 ms** | **148.2×** |
+| Song song 2 máy: chụp màn hình | 1,187.30 ms | **10.53 ms** | **112.8×** |
+| Song song 2 máy: trọn chuỗi 10 lệnh | 4,179.16 ms | **44.48 ms** | **94.0×** |
 
-**Nhanh hơn tới 483 lần.** Sáu thao tác nằm trong khoảng 22.2 đến 483.3 lần.
+**Nhanh hơn tới 823 lần** trên đơn máy, và **94 lần** khi chạy trọn chuỗi 10 lệnh song song trên cả 2 máy (`4.18 s → 44.5 ms`).
 
-Nói cho công bằng: `adb` trả giá khởi động tiến trình ở mỗi lệnh, còn `box-adb` giữ phiên nóng. Đó chính là phần "không công bằng" — và cũng chính là thứ người dùng cảm nhận. Con số 483 lần là kết nối lại phiên so với lúc `scrcpy` khởi động nguội; các thao tác còn lại nằm trong khoảng 22.2 đến 332.1 lần.
+Nói cho công bằng: `adb` trả giá khởi động tiến trình ở mỗi lệnh, còn `box-adb` giữ phiên nóng. Đó chính là phần "không công bằng" — và cũng chính là thứ người dùng cảm nhận.
 
-![Góc tranh cãi — Đúng một phần. Và bạn vẫn sẽ chọn 9 ms.](pr-images/box-adb-pr-2-controversy_vi.png)
+![Góc tranh cãi — Đúng — nhưng người dùng chỉ thấy độ trễ.](pr-images/box-adb-pr-2-controversy_vi.png)
 
 ## So sánh tính năng
 
@@ -55,7 +57,7 @@ Nói cho công bằng: `adb` trả giá khởi động tiến trình ở mỗi l
 
 | Tính năng | adb | scrcpy | box-adb |
 | :--- | :---: | :---: | :---: |
-| Gương màn hình + chuột/phím | Không | Có | Có (`box-mirror`) |
+| Chiếu màn hình + chuột/phím | Không | Có | Có (`box-mirror`) |
 | Cây UI có cấu trúc | Hạn chế (XML thô) | Không | Có |
 | Tìm và tap theo node UI | Không | Không | Có |
 | Gửi phím | Có | Có | Có |
@@ -81,59 +83,93 @@ Nói cho công bằng: `adb` trả giá khởi động tiến trình ở mỗi l
 | `box-ui-tree` | Mô hình cây UI, selector và bộ đọc UI dump từ ADB |
 | `box-device-agent` | Agent Android chạy trên máy (JNI, cdylib) |
 | `box-device-cli` | CLI cho thiết bị, app, file, nhập chữ và kiểm tra UI |
-| `box-mirror` | Gương màn hình kèm điều khiển, âm thanh và giải mã VideoToolbox trên macOS |
+| `box-mirror` | Chiếu màn hình kèm điều khiển, âm thanh và giải mã VideoToolbox trên macOS |
 | `box-device-mcp` | MCP server mở 30 công cụ cho AI agent |
 
 ## Bắt đầu nhanh
 
-Yêu cầu: Rust mới (workspace dùng edition 2024), ADB Server đang chạy, và điện thoại Android đã bật USB debugging.
+### Cài nhanh một lệnh (macOS, Linux & Windows)
 
+Tự động tải bản phát hành mới nhất, kiểm tra SHA-256, cài `box-adb` + `box-mirror`, cấu hình shell (`PATH`, tăng tốc daemon, alias `adb`/`scrcpy`) và khởi chạy sẵn daemon:
+
+**macOS & Linux:**
 ```sh
-git clone git@github.com:bizbox-asia/box-adb.git
-cd box-adb
-./scripts/build-box-adb-release.sh
+curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh | sh
 ```
 
-Các lệnh dùng hằng ngày:
+**Windows (PowerShell):**
+```powershell
+irm https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.ps1 | iex
+```
+
+<details>
+<summary>Tuỳ chọn nâng cao (chọn phiên bản, không ghi đè alias adb/scrcpy, cài từ file offline, gỡ cài đặt)</summary>
+
+```sh
+# Chọn phiên bản cụ thể hoặc không thêm alias adb/scrcpy
+curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh | sh -s -- --version v0.2.0 --no-aliases
+
+# Cài offline từ file release đã tải sẵn
+sh install.sh --from-file ./box-adb-0.2.0-macos-universal.tar.gz
+
+# Gỡ cài đặt sạch sẽ
+curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh | sh -s -- --uninstall
+```
+
+</details>
+
+### Hoặc giao cho AI Agent tự cài
+
+Copy nguyên đoạn prompt dưới đây dán vào Claude Code, OpenCode, Cursor, Codex hoặc Antigravity:
+
+```text
+Hãy tự cài đặt box-adb lên máy tôi và cấu hình luôn MCP server:
+1. Kiểm tra hệ điều hành và chạy script cài chính thức:
+   - macOS / Linux: curl -fsSL https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.sh | sh
+   - Windows (PowerShell): irm https://raw.githubusercontent.com/bizbox-asia/box-adb/main/install.ps1 | iex
+2. Kiểm tra lại bằng `box-adb --box-version` và liệt kê thiết bị Android đang cắm (`box-adb devices -l`).
+3. Đăng ký `box-adb mcp` (chế độ stdio) vào cấu hình MCP của AI agent tôi đang dùng (nếu chưa có), rồi kiểm tra handshake bằng: echo '{"jsonrpc":"2.0","id":1,"method":"initialize"}' | box-adb mcp
+4. Báo lại phiên bản đã cài, danh sách thiết bị đang kết nối (hoặc hướng dẫn bật USB Debugging nếu chưa thấy máy) và xác nhận MCP đã sẵn sàng.
+```
+
+### Các lệnh dùng hằng ngày
+
+Sau khi cài đặt (và điện thoại Android đã bật USB debugging):
 
 ```sh
 # thiết bị và alias
-./target/release/box-adb device devices
-./target/release/box-adb device alias set pixel5 08101FDD4000BP
-./target/release/box-adb device status pixel5
+box-adb device devices
+box-adb device alias set pixel5 08101FDD4000BP
+box-adb device status pixel5
 
 # app và nhập liệu
-./target/release/box-adb device apps
-./target/release/box-adb device launch com.instagram.barcelona pixel5
-./target/release/box-adb device type "Xin chào 👋" pixel5
+box-adb device apps
+box-adb device launch com.instagram.barcelona pixel5
+box-adb device type "Xin chào 👋" pixel5
 
 # file và UI
-./target/release/box-adb device ls /sdcard/Download
-./target/release/box-adb device pull /sdcard/Download/photo.jpg
-./target/release/box-adb device install app.apk
-./target/release/box-adb device dump-ui pixel5
-./target/release/box-adb device find-text "Threads" pixel5
+box-adb device ls /sdcard/Download
+box-adb device pull /sdcard/Download/photo.jpg
+box-adb device install app.apk
+box-adb device dump-ui pixel5
+box-adb device find-text "Threads" pixel5
 ```
 
-### Từ bản đóng gói phát hành
+### Cài thủ công từ gói phát hành
 
-Mỗi archive chứa một executable `box-adb` theo nền tảng, với agent Android ARM64 nhúng sẵn. Giải nén cùng các file giấy phép. ADB server do Android SDK Platform Tools cung cấp.
+Tải gói tương ứng với hệ điều hành tại [GitHub Releases](https://github.com/bizbox-asia/box-adb/releases). Mỗi archive chứa `box-adb` (`box-adb.exe` trên Windows) đã nhúng sẵn agent Android ARM64 (kèm `box-mirror` trên macOS). Giải nén cùng các file giấy phép. ADB server do Android SDK Platform Tools cung cấp.
 
 ```sh
 ./box-adb devices -l
-./box-adb device --version
+./box-adb --box-version
 ./box-adb device status pixel5
 ./box-adb mcp
 ./box-adb mirror --serial pixel5
 ```
 
-Trên Windows dùng `box-adb.exe`. Gương màn hình hỗ trợ cả macOS (VideoToolbox), Windows và Linux (OpenH264 nhúng tĩnh). Lệnh ADB giữ cú pháp, đầu ra và mã thoát của Platform Tools — đồng thời `-s <alias>` và `ANDROID_SERIAL=<alias>` tự động giải mã alias đã lưu. Để chuyển đổi không cần đổi lệnh, thêm `alias adb="box-adb"` và `alias scrcpy="box-adb mirror"` (hoặc tạo symlink `adb`/`scrcpy` trỏ tới `box-adb`). Đặt `BOX_ADB_ADB_PATH` khi binary ADB chính thức nằm ngoài `PATH`. Kết nối thiết bị Android đã bật USB debugging.
+Trên Windows dùng `box-adb.exe`. Chiếu màn hình hỗ trợ cả macOS (VideoToolbox), Windows và Linux (OpenH264 nhúng tĩnh). Lệnh ADB giữ cú pháp, đầu ra và mã thoát của Platform Tools — đồng thời `-s <alias>` và `ANDROID_SERIAL=<alias>` tự động giải mã alias đã lưu. Để chuyển đổi không cần đổi lệnh, thêm `alias adb="box-adb"` và `alias scrcpy="box-adb mirror"` (hoặc tạo symlink `adb`/`scrcpy` trỏ tới `box-adb`). Đặt `BOX_ADB_ADB_PATH` khi binary ADB chính thức nằm ngoài `PATH`. Alias được lưu tại `~/.config/box-remote/devices.conf`.
 
-Để cài OpenCode, chạy `BOX_ADB_INSTALL_BINARY=/đường/dẫn/box-adb ./install-opencode-mcp.sh`. Installer tạo đường dẫn tương thích cho các tên cũ. Alias giữ tại `~/.config/box-remote/devices.conf`.
-
-Khi nâng cấp thiết bị đang chạy agent cũ, đóng mirror cũ rồi chạy `box-adb device upgrade-agent SERIAL_HOẶC_ALIAS`. Lệnh bàn giao phiên điều khiển giao diện Android trên đúng thiết bị đã chọn.
-
-Build với `./scripts/build-box-adb-release.sh macos-universal` hoặc truyền Rust target cho Linux/Windows với linker tương ứng. Script build DEX và JNI trước host rồi ghi lại định danh agent.
+Khi nâng cấp thiết bị đang chạy agent cũ, đóng cửa sổ chiếu màn hình cũ rồi chạy `box-adb device upgrade-agent SERIAL_HOẶC_ALIAS`. Lệnh bàn giao phiên điều khiển giao diện Android trên đúng thiết bị đã chọn.
 
 ## MCP server
 
@@ -148,7 +184,8 @@ MCP server mở **30 công cụ**:
 - **Cổng** (3): `box_reverse_list`, `box_reverse_add`, `box_reverse_remove`
 
 ```sh
-BOX_ADB_INSTALL_BINARY="$PWD/target/release/box-adb" ./install-opencode-mcp.sh
+# Chạy MCP server qua stdio
+box-adb mcp
 ```
 
 ## Dùng với a2a
@@ -172,19 +209,9 @@ Tài liệu: [a2a.bizbox.asia](https://a2a.bizbox.asia)
 
 ## Tài liệu
 
-- [`CLI_MATRIX.md`](CLI_MATRIX.md) — bảng lệnh `adb` | `scrcpy` | `box-adb`, hỗ trợ OS & hướng dẫn chuyển đổi
-- [`BENCHMARK.md`](BENCHMARK.md) — số đo và cách đo
-- [`DEVICES.md`](DEVICES.md) — thiết bị, alias và app hỗ trợ
-- [`ROADMAP_PLAN.md`](ROADMAP_PLAN.md) — lộ trình tính năng
-- [`TEST_CASES.md`](TEST_CASES.md) — kế hoạch và các ca kiểm thử
-
-## Kiểm thử
-
-```sh
-cargo test --workspace --locked
-```
-
-Xem [TEST_CASES.md](TEST_CASES.md) để chạy test trên thiết bị và nghiệm thu release.
+- [`CHANGELOG.vi.md`](CHANGELOG.vi.md) — nhật ký thay đổi các phiên bản ([English](CHANGELOG.md))
+- [`CLI_MATRIX.vi.md`](CLI_MATRIX.vi.md) — bảng lệnh `adb` | `scrcpy` | `box-adb`, hỗ trợ OS & hướng dẫn chuyển đổi ([English](CLI_MATRIX.md))
+- [`BENCHMARK.vi.md`](BENCHMARK.vi.md) — số đo benchmark song ngữ ([English](BENCHMARK.md))
 
 ## Giấy phép
 
