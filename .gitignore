@@ -1,0 +1,20 @@
+# Build & toolchains
+target/
+.tools/
+**/*.rs.bk
+
+# macOS / editor
+.DS_Store
+
+# Local runtime / personal / scratch files
+accounts.md
+automation-failure-notes.md
+session-log.json
+social-activity-log.md
+screenshot.jpg
+*.jpg
+*.png
+!pr-images/
+!pr-images/*.png
+*.apk
+*.log
