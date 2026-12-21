@@ -1,5 +1,7 @@
 # Features & Status
 
+[English](FEATURES.md) · [Tiếng Việt](FEATURES.vi.md)
+
 Living checklist of what `box-adb` has and what is planned in the open build.
 
 Sources for the ecosystem section: the [adb manual](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/docs/user/adb.1.md)
@@ -140,8 +142,8 @@ Ranked by value for this project, not by upstream popularity. Priority:
 `adb sideload`, `bugreport`, `jdwp`, `emu`, `keygen`, `attach`/`detach` USB,
 `install-multiple`, `ppp`, `sync`, `server-status`.
 
-## Cách cập nhật
+## How to update
 
-- Đánh dấu ✅ khi tính năng đã có trên bản phát hành.
-- Mỗi mục top 10 chỉ được chuyển sang ✅ khi có test tương ứng trong test suite.
-- Khi thêm mục mới, cập nhật bảng **Status summary** và giữ tối đa 10 mục trong top 10; phần còn lại xuống **Watchlist**.
+- Mark ✅ once a feature ships in a release.
+- A top-10 item only moves to ✅ when the test suite covers it.
+- When adding an item, update the **Status summary** table and keep at most 10 items in the top 10; move the rest to the **Watchlist**.
