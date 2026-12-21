@@ -51,10 +51,13 @@ pub(crate) fn run(
         "tcpip" => {
             let mut port = 5555u16;
             let mut target = global_target;
-            for a in args.iter().skip(1) {
-                match a.parse::<u16>() {
-                    Ok(p) => port = p,
-                    Err(_) => target = Some(a.as_str()),
+            if let Some(first) = args.get(1) {
+                match first.parse::<u16>() {
+                    Ok(p) => {
+                        port = p;
+                        target = args.get(2).map(String::as_str).or(global_target);
+                    }
+                    Err(_) => target = Some(first.as_str()),
                 }
             }
             let serial = pick_serial(client, target, aliases)?;

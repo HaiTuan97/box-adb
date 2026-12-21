@@ -10,6 +10,11 @@ use crate::transport::{encode_frame, read_len_string, read_status};
 
 pub const DEFAULT_ADB_ADDR: &str = "127.0.0.1:5037";
 
+/// Whether the ADB server address was pinned by `ADB_SERVER_SOCKET` (e.g. `-L`).
+pub fn server_socket_is_explicit() -> bool {
+    std::env::var_os("ADB_SERVER_SOCKET").is_some()
+}
+
 #[derive(Debug, Clone)]
 pub struct AdbClient {
     pub(crate) addr: SocketAddr,
@@ -17,12 +22,19 @@ pub struct AdbClient {
 }
 
 impl AdbClient {
+    /// Connect configuration from `ADB_SERVER_SOCKET`, `ANDROID_ADB_SERVER_PORT` or the default.
+    ///
+    /// An explicit `ADB_SERVER_SOCKET` is never ignored: unsupported forms (such as a
+    /// Unix socket path) are a configuration error instead of silently falling back
+    /// to `127.0.0.1:5037`, which could target the wrong device.
     pub fn connect_default() -> Result<Self, AdbError> {
-        if let Ok(sock) = std::env::var("ADB_SERVER_SOCKET")
-            && let Some(addr) = sock.strip_prefix("tcp:")
-            && let Ok(client) = Self::new(addr)
-        {
-            return Ok(client);
+        if let Ok(sock) = std::env::var("ADB_SERVER_SOCKET") {
+            let addr = sock.strip_prefix("tcp:").ok_or_else(|| {
+                AdbError::Config(format!(
+                    "unsupported ADB_SERVER_SOCKET {sock:?}: the native client only supports tcp:<host>:<port>"
+                ))
+            })?;
+            return Self::new(addr);
         }
         if let Ok(port) = std::env::var("ANDROID_ADB_SERVER_PORT")
             && let Ok(p) = port.trim().parse::<u16>()
@@ -49,6 +61,16 @@ impl AdbClient {
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
+    }
+
+    /// The ADB server address this client talks to.
+    pub fn addr(&self) -> SocketAddr {
+        self.addr
+    }
+
+    /// Check that an ADB server is reachable at [`Self::addr`].
+    pub fn probe(&self) -> Result<(), AdbError> {
+        self.open_stream().map(|_| ())
     }
 
     pub(crate) fn open_stream(&self) -> Result<TcpStream, AdbError> {

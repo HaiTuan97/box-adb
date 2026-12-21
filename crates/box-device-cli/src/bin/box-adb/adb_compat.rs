@@ -2,8 +2,7 @@
 
 use std::env;
 use std::ffi::OsString;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{self, Command};
 
 const ADAPTER_ACTIVE: &str = "BOX_ADB_ADAPTER_ACTIVE";
@@ -17,48 +16,8 @@ pub(crate) fn arguments(args: Vec<OsString>) -> Result<Vec<String>, String> {
         .collect()
 }
 
-pub(crate) fn same_executable(left: &Path, right: &Path) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if let (Ok(left), Ok(right)) = (fs::metadata(left), fs::metadata(right)) {
-            return (left.dev(), left.ino()) == (right.dev(), right.ino());
-        }
-    }
-    left == right
-}
-
 pub(crate) fn platform_tools() -> Result<PathBuf, String> {
-    let this = env::current_exe()
-        .and_then(fs::canonicalize)
-        .map_err(|error| error.to_string())?;
-    let configured = env::var_os("BOX_ADB_ADB_PATH");
-    let adb_name = if cfg!(windows) { "adb.exe" } else { "adb" };
-    let path = env::var_os("PATH").unwrap_or_default();
-    let mut candidates = env::split_paths(&path).map(|dir| dir.join(adb_name));
-    let mut canonical = |path: PathBuf| {
-        let path = fs::canonicalize(path).ok()?;
-        let metadata = fs::metadata(&path).ok()?;
-        if !metadata.is_file() || same_executable(&path, &this) {
-            return None;
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            if metadata.permissions().mode() & 0o111 == 0 {
-                return None;
-            }
-        }
-        Some(path)
-    };
-    match configured {
-        Some(path) => canonical(path.into()).ok_or_else(|| {
-            "BOX_ADB_ADB_PATH must point to an executable Platform Tools adb, distinct from box-adb".to_owned()
-        }),
-        None => candidates.find_map(&mut canonical).ok_or_else(|| {
-            "Platform Tools adb was not found on PATH. Set BOX_ADB_ADB_PATH to its executable.".to_owned()
-        }),
-    }
+    box_cli::server::platform_adb()
 }
 
 fn resolve_adb_alias_args(

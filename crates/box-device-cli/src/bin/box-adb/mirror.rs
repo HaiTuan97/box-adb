@@ -5,7 +5,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::{self, Command};
 
-use crate::adb_compat::same_executable;
+use box_cli::server::same_executable;
 
 const MIRROR_ENV: &str = "BOX_ADB_MIRROR_PATH";
 

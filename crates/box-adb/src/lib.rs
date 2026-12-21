@@ -19,7 +19,7 @@ mod wireless;
 mod tests;
 
 pub use apps::InstallOptions;
-pub use client::{AdbClient, DEFAULT_ADB_ADDR};
+pub use client::{AdbClient, DEFAULT_ADB_ADDR, server_socket_is_explicit};
 pub use device::{
     DeviceInfo, DeviceState, TargetError, default_alias_path, load_aliases_checked,
     parse_aliases_checked, parse_devices_l, resolve_target,

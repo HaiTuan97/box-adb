@@ -10,6 +10,7 @@ pub enum AdbError {
     PayloadTooLarge(usize),
     BadStatus(String),
     DeviceFail(String),
+    Config(String),
     InvalidUtf8,
 }
 
@@ -21,6 +22,7 @@ impl fmt::Display for AdbError {
             Self::PayloadTooLarge(n) => write!(f, "ADB payload too large: {n} bytes"),
             Self::BadStatus(s) => write!(f, "unexpected ADB status: {s}"),
             Self::DeviceFail(msg) => write!(f, "ADB error: {msg}"),
+            Self::Config(msg) => write!(f, "configuration error: {msg}"),
             Self::InvalidUtf8 => write!(f, "invalid UTF-8 in ADB response"),
         }
     }

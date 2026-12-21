@@ -113,7 +113,15 @@ fn issue_alias_rewrite_does_not_corrupt_remote_shell_dash_s() {
     let output = Command::new(BOX)
         .env("HOME", &dir.0)
         .env("BOX_ADB_ADB_PATH", &fake_adb)
-        .args(["-s", "pixel5", "shell", "grep", "-s", "pixel5", "/sdcard/log"])
+        .args([
+            "-s",
+            "pixel5",
+            "shell",
+            "grep",
+            "-s",
+            "pixel5",
+            "/sdcard/log",
+        ])
         .output()
         .unwrap();
     assert!(output.status.success());
@@ -280,7 +288,10 @@ fn issue_mcp_and_agent_info_accept_help_subcommand() {
         String::from_utf8_lossy(&mcp_out.stderr)
     );
 
-    let info_out = Command::new(BOX).args(["agent-info", "help"]).output().unwrap();
+    let info_out = Command::new(BOX)
+        .args(["agent-info", "help"])
+        .output()
+        .unwrap();
     assert!(
         info_out.status.success(),
         "box-adb agent-info help should succeed, stderr: {}",
@@ -308,7 +319,6 @@ fn issue_mirror_version_prints_version_without_launching_gui() {
 
 #[test]
 fn tcpip_and_usb_toggle_natively_with_alias_targeting() {
-    use std::io::Read;
     use std::net::TcpListener;
     use std::thread;
 
@@ -322,15 +332,6 @@ fn tcpip_and_usb_toggle_natively_with_alias_targeting() {
     fs::write(&fake_adb, "#!/bin/sh\nexit 99\n").unwrap();
     fs::set_permissions(&fake_adb, fs::Permissions::from_mode(0o755)).unwrap();
 
-    let read_req = |s: &mut std::net::TcpStream| -> String {
-        let mut len_buf = [0u8; 4];
-        s.read_exact(&mut len_buf).unwrap();
-        let len = usize::from_str_radix(std::str::from_utf8(&len_buf).unwrap(), 16).unwrap();
-        let mut req = vec![0u8; len];
-        s.read_exact(&mut req).unwrap();
-        String::from_utf8(req).unwrap()
-    };
-
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let srv = thread::spawn(move || {
@@ -340,16 +341,16 @@ fn tcpip_and_usb_toggle_natively_with_alias_targeting() {
             ("usb:", "restarting in USB mode\n"),
         ] {
             // Alias resolution first: pixel5 -> SER.
-            let (mut s, _) = listener.accept().unwrap();
-            assert_eq!(read_req(&mut s), "host:devices-l");
+            let (mut s, req) = accept_adb_request(&listener);
+            assert_eq!(req, "host:devices-l");
             let body = "SER\tdevice\n";
             s.write_all(format!("OKAY{:04x}{body}", body.len()).as_bytes())
                 .unwrap();
-            // Then the transport and the adbd mode service.
-            let (mut s, _) = listener.accept().unwrap();
-            assert_eq!(read_req(&mut s), "host:transport:SER");
+            // Then the transport and the adbd mode service on the same connection.
+            let (mut s, req) = accept_adb_request(&listener);
+            assert_eq!(req, "host:transport:SER");
             s.write_all(b"OKAY").unwrap();
-            let request = read_req(&mut s);
+            let request = read_adb_request(&mut s).unwrap();
             assert_eq!(request, service);
             seen.push(request);
             s.write_all(b"OKAY").unwrap();

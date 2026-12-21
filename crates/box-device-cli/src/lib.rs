@@ -2,6 +2,7 @@
 
 pub mod daemon;
 pub mod record;
+pub mod server;
 pub mod shm;
 
 mod agent;
