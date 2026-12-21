@@ -1,6 +1,6 @@
 # Changelog
 
-[English](CHANGELOG.md) · [Tiếng Việt](CHANGELOG.vi.md)
+[English](CHANGELOG.md) · [Tiếng Việt](CHANGELOG.vi.md) · [简体中文](CHANGELOG.cn.md) · [繁體中文](CHANGELOG.hk.md) · [日本語](CHANGELOG.jp.md) · [Русский](CHANGELOG.ru.md)
 
 ---
 
