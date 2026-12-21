@@ -6,7 +6,7 @@
 
 `Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `30 MCP tools` · `2 devices` · `128 tests` · `823× 最佳提速`
 
-[English](README.md) · [Tiếng Việt](README.vi.md) · **简体中文** · [繁體中文 (香港)](README.zh-HK.md) · [日本語](README.ja.md) · [Русский](README.ru.md) · [Changelog](CHANGELOG.md)
+[English](README.md) · [Tiếng Việt](README.vi.md) · **简体中文** · [繁體中文 (香港)](README.zh-HK.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Русский](README.ru.md) · [Español](README.es.md) · [Português](README.pt-BR.md) · [Bahasa Indonesia](README.id.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [हिन्दी](README.hi.md) · [العربية](README.ar.md) · [ไทย](README.th.md) · [Changelog](CHANGELOG.md)
 
 > **提示** — `box-adb` 暂未开源。欢迎在沙盒环境中试用，并告诉我们你希望在后续版本中加入哪些功能。
 

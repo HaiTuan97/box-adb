@@ -6,7 +6,7 @@
 
 `Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crate` · `30 công cụ MCP` · `2 thiết bị` · `128 test` · `823× trường hợp tốt nhất`
 
-[English](README.md) · **Tiếng Việt** · [简体中文](README.zh-CN.md) · [繁體中文 (香港)](README.zh-HK.md) · [日本語](README.ja.md) · [Русский](README.ru.md) · [Changelog](CHANGELOG.vi.md)
+[English](README.md) · **Tiếng Việt** · [简体中文](README.zh-CN.md) · [繁體中文 (香港)](README.zh-HK.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Русский](README.ru.md) · [Español](README.es.md) · [Português](README.pt-BR.md) · [Bahasa Indonesia](README.id.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [हिन्दी](README.hi.md) · [العربية](README.ar.md) · [ไทย](README.th.md) · [Changelog](CHANGELOG.vi.md)
 
 > **Lưu ý** — box-adb hiện chưa open source. Mọi người cứ thử nghiệm trong môi trường sandbox, và góp ý luôn tính năng bạn muốn có ở bản sau nhé.
 

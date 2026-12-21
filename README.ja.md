@@ -6,7 +6,7 @@
 
 `Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `30 MCP tools` · `2 devices` · `128 tests` · `823× best case`
 
-[English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [繁體中文 (香港)](README.zh-HK.md) · **日本語** · [Русский](README.ru.md) · [Changelog](CHANGELOG.md)
+[English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [繁體中文 (香港)](README.zh-HK.md) · **日本語** · [한국어](README.ko.md) · [Русский](README.ru.md) · [Español](README.es.md) · [Português](README.pt-BR.md) · [Bahasa Indonesia](README.id.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [हिन्दी](README.hi.md) · [العربية](README.ar.md) · [ไทย](README.th.md) · [Changelog](CHANGELOG.md)
 
 > **お知らせ** — `box-adb` は現在まだオープンソース化されていません。ぜひサンドボックス環境でお試しいただき、今後追加してほしい機能をお知らせください。
 
