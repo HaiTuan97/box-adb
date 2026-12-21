@@ -6,7 +6,7 @@
 
 `Rust · edition 2024` · `macOS · Linux · Windows + Android` · `8 crates` · `30 MCP tools` · `2 devices` · `128 tests` · `823× best case`
 
-[English](README.md) · [Tiếng Việt](README.vi.md) · [Changelog](CHANGELOG.md)
+**English** · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [繁體中文 (香港)](README.zh-HK.md) · [日本語](README.ja.md) · [Русский](README.ru.md) · [Changelog](CHANGELOG.md)
 
 > **Heads-up** — box-adb isn't open source yet. For now, feel free to try it out in a sandbox, and tell us which features you'd like to see next.
 
