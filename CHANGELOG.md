@@ -4,6 +4,20 @@
 
 ---
 
+## Unreleased
+
+### What's New
+- **Live on-device UI search:** `box-adb device find-text <query>` now reads the current accessibility tree through `findUiNodeJson` instead of a cached snapshot, and `tap-text <query>` finds a node and taps its center in one agent connection.
+- **Guarded replay:** recorded steps can carry `wait` / `expect` conditions with timeout and poll interval. A `wait` timeout skips the action; a failed `expect` is reported without retrying the action.
+- **Replay metrics:** the replay summary now reports polls, wait time and wait/expect outcomes, in text and `--json`.
+- **Fresh UI dumps:** `box-adb device dump-ui --refresh` forces a fresh accessibility tree.
+
+### Improvements
+- Semantic replay prefers composite identity (id + text/description) over shared container ids such as `android:id/title`, and falls back to coordinates only when the element is gone.
+- `box-adb record show` prints the `wait` / `expect` guards attached to each step.
+
+---
+
 ## v0.2.0 — 2026-12-21
 
 ### What's New

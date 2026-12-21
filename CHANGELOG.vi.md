@@ -4,6 +4,20 @@
 
 ---
 
+## Chưa phát hành
+
+### Tính năng mới
+- **Tìm UI trực tiếp trên máy:** `box-adb device find-text <query>` đọc cây accessibility hiện tại qua `findUiNodeJson` thay vì snapshot cache; `tap-text <query>` tìm node và tap tâm trong cùng một kết nối agent.
+- **Replay có guard:** step đã ghi có thể mang điều kiện `wait` / `expect` với timeout và chu kỳ poll. `wait` hết hạn thì bỏ qua action; `expect` sai được báo lỗi mà không chạy lại action.
+- **Số liệu replay:** summary báo số poll, thời gian chờ và kết quả wait/expect, cả dạng text lẫn `--json`.
+- **Dump UI mới:** `box-adb device dump-ui --refresh` buộc đọc lại cây accessibility.
+
+### Cải thiện
+- Replay semantic ưu tiên danh tính tổ hợp (id + text/desc) thay vì id container dùng chung như `android:id/title`; chỉ fallback toạ độ khi phần tử đã mất.
+- `box-adb record show` in cả guard `wait` / `expect` của từng step.
+
+---
+
 ## v0.2.0 — 2026-12-21
 
 ### Tính năng mới
