@@ -1,0 +1,29 @@
+[package]
+name = "box-mirror"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+box-proto = { workspace = true }
+box-adb = { workspace = true }
+box-client = { workspace = true }
+minifb = { workspace = true }
+cpal = { workspace = true }
+arboard = { workspace = true }
+wgpu = { workspace = true }
+winit = { workspace = true }
+pollster = { workspace = true }
+gpu-video = { workspace = true }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+openh264 = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.build-dependencies]
+cc = { workspace = true }

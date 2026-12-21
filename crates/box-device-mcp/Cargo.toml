@@ -1,0 +1,28 @@
+[package]
+name = "box-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "box_mcp"
+
+[[bin]]
+name = "box-device-mcp"
+path = "src/main.rs"
+
+[dependencies]
+box-adb = { workspace = true }
+box-client = { workspace = true }
+box-proto = { workspace = true }
+box-ui = { workspace = true }
+ctrlc = { workspace = true }
+image = { workspace = true, features = ["jpeg", "png"] }
+serde_json = { workspace = true }
+shlex = { workspace = true }

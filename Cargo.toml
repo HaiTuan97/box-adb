@@ -1,0 +1,56 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/box-device-proto",
+    "crates/box-adb",
+    "crates/box-device-client",
+    "crates/box-ui-tree",
+    "crates/box-device-agent",
+    "crates/box-device-cli",
+    "crates/box-mirror",
+    "crates/box-device-mcp",
+]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+license = "Apache-2.0"
+authors = ["Bizbox Asia"]
+repository = "https://git.helium.vn/bizbox/box-adb"
+rust-version = "1.88"
+
+[workspace.dependencies]
+# Internal crates
+box-adb = { path = "crates/box-adb" }
+box-proto = { path = "crates/box-device-proto" }
+box-client = { path = "crates/box-device-client" }
+box-ui = { path = "crates/box-ui-tree" }
+box-mcp = { path = "crates/box-device-mcp" }
+# External crates
+arboard = "3.4"
+cc = "1.2"
+cpal = "0.15"
+ctrlc = { version = "3", features = ["termination"] }
+gpu-video = "0.5"
+image = { version = "0.25.10", default-features = false }
+jni = "0.21"
+minifb = "0.27"
+nusb = "0.2"
+openh264 = "0.9"
+pollster = "0.4"
+serde_json = "1"
+shlex = "1"
+wgpu = "30"
+winit = "0.30"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+all = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

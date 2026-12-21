@@ -1,0 +1,33 @@
+[package]
+name = "box-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+default-run = "box-device-cli"
+
+[lints]
+workspace = true
+
+[lib]
+name = "box_cli"
+
+[[bin]]
+name = "box-device-cli"
+path = "src/main.rs"
+
+[[bin]]
+name = "box-adb"
+path = "src/bin/box-adb.rs"
+doc = false
+
+[dependencies]
+box-adb = { workspace = true }
+box-client = { workspace = true }
+box-proto = { workspace = true }
+box-mcp = { workspace = true }
+box-ui = { workspace = true }
+image = { workspace = true, features = ["jpeg"] }
+serde_json = { workspace = true }

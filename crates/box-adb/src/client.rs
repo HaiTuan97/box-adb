@@ -1,0 +1,81 @@
+//! ADB server connection and transport primitives.
+
+use std::io::{self, Write};
+use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::time::Duration;
+
+use crate::device::{DeviceInfo, parse_devices_l};
+use crate::error::AdbError;
+use crate::transport::{encode_frame, read_len_string, read_status};
+
+pub const DEFAULT_ADB_ADDR: &str = "127.0.0.1:5037";
+
+#[derive(Debug, Clone)]
+pub struct AdbClient {
+    pub(crate) addr: SocketAddr,
+    pub(crate) timeout: Duration,
+}
+
+impl AdbClient {
+    pub fn connect_default() -> Result<Self, AdbError> {
+        if let Ok(sock) = std::env::var("ADB_SERVER_SOCKET")
+            && let Some(addr) = sock.strip_prefix("tcp:")
+            && let Ok(client) = Self::new(addr)
+        {
+            return Ok(client);
+        }
+        if let Ok(port) = std::env::var("ANDROID_ADB_SERVER_PORT")
+            && let Ok(p) = port.trim().parse::<u16>()
+        {
+            return Self::new(("127.0.0.1", p));
+        }
+        Self::new(DEFAULT_ADB_ADDR)
+    }
+
+    pub fn new(addr: impl ToSocketAddrs) -> Result<Self, AdbError> {
+        let mut addrs: Vec<SocketAddr> = addr.to_socket_addrs()?.collect();
+        // Prefer IPv4 loopback before IPv6 when resolving e.g. "localhost:5037".
+        addrs.sort_by_key(|a| if a.is_ipv4() { 0 } else { 1 });
+        let resolved = addrs
+            .into_iter()
+            .next()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::AddrNotAvailable, "no socket addr"))?;
+        Ok(Self {
+            addr: resolved,
+            timeout: Duration::from_secs(10),
+        })
+    }
+
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    pub(crate) fn open_stream(&self) -> Result<TcpStream, AdbError> {
+        let stream = TcpStream::connect_timeout(&self.addr, self.timeout)?;
+        let _ = stream.set_nodelay(true);
+        stream.set_read_timeout(Some(self.timeout))?;
+        stream.set_write_timeout(Some(self.timeout))?;
+        Ok(stream)
+    }
+
+    pub(crate) fn send_cmd(stream: &mut TcpStream, cmd: &str) -> Result<(), AdbError> {
+        let frame = encode_frame(cmd)?;
+        stream.write_all(&frame)?;
+        read_status(stream)
+    }
+
+    pub(crate) fn open_transport(&self, serial: &str) -> Result<TcpStream, AdbError> {
+        let mut stream = self.open_stream()?;
+        Self::send_cmd(&mut stream, &format!("host:transport:{serial}"))?;
+        Ok(stream)
+    }
+
+    /// List attached devices (`host:devices-l`).
+    pub fn list_devices(&self) -> Result<Vec<DeviceInfo>, AdbError> {
+        let mut stream = self.open_stream()?;
+        Self::send_cmd(&mut stream, "host:devices-l")?;
+        let text = read_len_string(&mut stream)?;
+        Ok(parse_devices_l(&text))
+    }
+}

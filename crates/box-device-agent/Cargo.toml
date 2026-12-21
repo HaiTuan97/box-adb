@@ -1,0 +1,21 @@
+[package]
+name = "box-agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "box_agent"
+crate-type = ["cdylib"]
+
+[dependencies]
+box-proto = { workspace = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { workspace = true }
