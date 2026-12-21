@@ -305,3 +305,92 @@ fn issue_mirror_version_prints_version_without_launching_gui() {
         "box-adb mirror --version should print version, got: {stdout:?}"
     );
 }
+
+#[test]
+fn tcpip_and_usb_toggle_natively_with_alias_targeting() {
+    use std::io::Read;
+    use std::net::TcpListener;
+    use std::thread;
+
+    let dir = TempDir::new("tcpip-usb");
+    let cfg_dir = dir.0.join(".config/box-adb");
+    fs::create_dir_all(&cfg_dir).unwrap();
+    fs::write(cfg_dir.join("devices.conf"), "pixel5=SER\n").unwrap();
+
+    // If box-adb execs Platform Tools instead of handling the command, this exits 99.
+    let fake_adb = dir.0.join("adb");
+    fs::write(&fake_adb, "#!/bin/sh\nexit 99\n").unwrap();
+    fs::set_permissions(&fake_adb, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let read_req = |s: &mut std::net::TcpStream| -> String {
+        let mut len_buf = [0u8; 4];
+        s.read_exact(&mut len_buf).unwrap();
+        let len = usize::from_str_radix(std::str::from_utf8(&len_buf).unwrap(), 16).unwrap();
+        let mut req = vec![0u8; len];
+        s.read_exact(&mut req).unwrap();
+        String::from_utf8(req).unwrap()
+    };
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let srv = thread::spawn(move || {
+        let mut seen = Vec::new();
+        for (service, reply) in [
+            ("tcpip:5555", "restarting in TCP mode port: 5555\n"),
+            ("usb:", "restarting in USB mode\n"),
+        ] {
+            // Alias resolution first: pixel5 -> SER.
+            let (mut s, _) = listener.accept().unwrap();
+            assert_eq!(read_req(&mut s), "host:devices-l");
+            let body = "SER\tdevice\n";
+            s.write_all(format!("OKAY{:04x}{body}", body.len()).as_bytes())
+                .unwrap();
+            // Then the transport and the adbd mode service.
+            let (mut s, _) = listener.accept().unwrap();
+            assert_eq!(read_req(&mut s), "host:transport:SER");
+            s.write_all(b"OKAY").unwrap();
+            let request = read_req(&mut s);
+            assert_eq!(request, service);
+            seen.push(request);
+            s.write_all(b"OKAY").unwrap();
+            s.write_all(reply.as_bytes()).unwrap();
+        }
+        seen
+    });
+
+    let port = port.to_string();
+    let run = |args: &[&str]| {
+        Command::new(BOX)
+            .env("HOME", &dir.0)
+            .env("BOX_ADB_ADB_PATH", &fake_adb)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+
+    let tcpip = run(&["-P", &port, "-s", "pixel5", "tcpip", "5555"]);
+    assert!(
+        tcpip.status.success(),
+        "box-adb tcpip failed: {}",
+        String::from_utf8_lossy(&tcpip.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&tcpip.stdout).contains("restarting in TCP mode port: 5555"),
+        "tcpip stdout: {:?}",
+        String::from_utf8_lossy(&tcpip.stdout)
+    );
+
+    let usb = run(&["-P", &port, "-s", "pixel5", "usb"]);
+    assert!(
+        usb.status.success(),
+        "box-adb usb failed: {}",
+        String::from_utf8_lossy(&usb.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&usb.stdout).contains("restarting in USB mode"),
+        "usb stdout: {:?}",
+        String::from_utf8_lossy(&usb.stdout)
+    );
+
+    assert_eq!(srv.join().unwrap(), vec!["tcpip:5555", "usb:"]);
+}

@@ -68,6 +68,7 @@ A practical command matrix for switching from **`adb`** and **`scrcpy`** to **`b
 | Device info + Wi-Fi IP | `adb -s <ser> shell getprop ...` | — | `box-adb -s <target> device status` |
 | Wireless pair (Android 11+) | `adb pair <ip:port> <code>` | — | `box-adb device pair <ip:port> <code>` |
 | Wireless connect / disconnect | `adb connect <ip:port>` | `scrcpy --tcpip` | `box-adb device connect <ip:port>`<br>`box-adb device disconnect <ip:port>` |
+| Wireless mode toggle | `adb tcpip [port]` / `adb usb` | `scrcpy --tcpip` | `box-adb tcpip [port]`<br>`box-adb usb` (native, no Platform Tools needed) |
 | Agent build ID / upgrade | ❌ | ❌ | `box-adb agent-info`<br>`box-adb device upgrade-agent <target>` |
 
 ### B. UI Inspection & Input (Fast Agent vs `adb` / `scrcpy`)

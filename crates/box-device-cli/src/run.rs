@@ -162,7 +162,7 @@ fn run_with_prog_inner(prog: &str, args: &[String]) -> Result<(), String> {
         "forwards" | "forward" | "kill-forward" | "type" | "long-press" | "screen" | "clipboard" => {
             commands::run_ports_text(&client, args, global_target.as_deref(), &aliases, prog)?
         }
-        "shell" | "upgrade-agent" | "disconnect" | "install" | "uninstall" | "reverses"
+        "shell" | "upgrade-agent" | "disconnect" | "tcpip" | "usb" | "install" | "uninstall" | "reverses"
         | "reverse" | "kill-reverse" => {
             commands::run_system_apps(&client, args, global_target.as_deref(), &aliases, prog)?
         }

@@ -47,20 +47,25 @@ fn run() -> Result<(), String> {
     }
 
     // Allow leading adb global flags (`-s`, `--serial`, `--serial=`, `-s<val>`, `-H`, `-P`, `-L`)
-    // before `device` or `mirror`.
+    // before `device`, `mirror`, or a natively handled adb command (`tcpip`, `usb`).
     {
         let mut idx = 0usize;
         let mut pre_target: Option<OsString> = None;
         let mut server_host: Option<String> = None;
         let mut server_port_raw: Option<String> = None;
         let mut server_socket: Option<OsString> = None;
-        let mut matched_sub: Option<bool> = None; // Some(true) = device, Some(false) = mirror
+        let mut route: Option<String> = None;
         while idx < args.len() {
             let Some(cur) = args[idx].to_str() else {
                 break;
             };
+            if matches!(cur, "tcpip" | "usb") {
+                // Keep the command token: the device CLI dispatches it.
+                route = Some(cur.to_owned());
+                break;
+            }
             if matches!(cur, "device" | "mirror") && idx > 0 {
-                matched_sub = Some(cur == "device");
+                route = Some(cur.to_owned());
                 idx += 1;
                 break;
             }
@@ -86,7 +91,7 @@ fn run() -> Result<(), String> {
                 break;
             }
         }
-        if let Some(is_device) = matched_sub {
+        if let Some(sub) = route {
             if let Some(sock) = server_socket {
                 // SAFETY: single-threaded CLI entrypoint before spawning threads.
                 unsafe { env::set_var("ADB_SERVER_SOCKET", sock) };
@@ -109,11 +114,14 @@ fn run() -> Result<(), String> {
                 reordered.push(target);
             }
             reordered.extend(rest);
-            if is_device {
-                let dev_args = arguments(reordered)?;
-                return box_cli::run_with_prog("box-adb device", &dev_args);
+            match sub.as_str() {
+                "device" => {
+                    let dev_args = arguments(reordered)?;
+                    return box_cli::run_with_prog("box-adb device", &dev_args);
+                }
+                "mirror" => return mirror("box-adb mirror", reordered),
+                _ => return box_cli::run_with_prog("box-adb", &arguments(reordered)?),
             }
-            return mirror("box-adb mirror", reordered);
         }
     }
 

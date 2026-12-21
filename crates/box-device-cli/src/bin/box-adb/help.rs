@@ -21,7 +21,8 @@ pub(crate) fn box_help() {
            box-adb --box-version    Show box-adb version\n\n\
          Drop-in ADB & alias features:\n  \
            box-adb -s <alias> <adb-cmd>      Auto-resolves saved device aliases before calling adb\n  \
-           box-adb -s <target> device|mirror Target a device before device/mirror subcommands\n\n\
+           box-adb -s <target> device|mirror Target a device before device/mirror subcommands\n  \
+           box-adb tcpip [port] | usb       Switch adbd to TCP (wireless) or USB mode natively\n\n\
          Environment:\n  \
            BOX_ADB_ADB_PATH         Override path to Platform Tools adb executable\n  \
            BOX_ADB_MIRROR_PATH      Override path to sibling box-mirror executable\n\n\

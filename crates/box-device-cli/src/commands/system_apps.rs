@@ -48,6 +48,29 @@ pub(crate) fn run(
             let addr = args.get(1).map(String::as_str).unwrap_or("");
             println!("{}", client.disconnect_wireless(addr).map_err(|e| e.to_string())?);
         }
+        "tcpip" => {
+            let mut port = 5555u16;
+            let mut target = global_target;
+            for a in args.iter().skip(1) {
+                match a.parse::<u16>() {
+                    Ok(p) => port = p,
+                    Err(_) => target = Some(a.as_str()),
+                }
+            }
+            let serial = pick_serial(client, target, aliases)?;
+            let msg = client.tcpip(&serial, port).map_err(|e| e.to_string())?;
+            if !msg.is_empty() {
+                println!("{msg}");
+            }
+        }
+        "usb" => {
+            let target = args.get(1).map(String::as_str).or(global_target);
+            let serial = pick_serial(client, target, aliases)?;
+            let msg = client.usb(&serial).map_err(|e| e.to_string())?;
+            if !msg.is_empty() {
+                println!("{msg}");
+            }
+        }
         "install" => {
             let mut pos: Vec<&str> = Vec::new();
             let mut opts = InstallOptions {
