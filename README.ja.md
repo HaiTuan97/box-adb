@@ -165,7 +165,7 @@ box-adb device find-text "Threads" pixel5
 ./box-adb mirror --serial pixel5
 ```
 
-Windows では `box-adb.exe` を使用します。画面ミラーリングは macOS (VideoToolbox)、Windows、Linux (静的 OpenH264) で動作します。ADB コマンドは Platform Tools の構文・出力・終了ステータスをそのまま維持し、`-s <alias>` / `ANDROID_SERIAL=<alias>` は保存済みエイリアスを自動解決します。シームレスに移行するには `alias adb="box-adb"` および `alias scrcpy="box-adb mirror"` を追加してください（または `adb`/`scrcpy` を `box-adb` へシンボリックリンク）。公式 `adb` が `PATH` 外にある場合は `BOX_ADB_ADB_PATH` を設定します。既存エイリアスは `~/.config/box-remote/devices.conf` に保存されます。
+Windows では `box-adb.exe` を使用します。画面ミラーリングは macOS (VideoToolbox)、Windows、Linux (静的 OpenH264) で動作します。ADB コマンドは Platform Tools の構文・出力・終了ステータスをそのまま維持し、`-s <alias>` / `ANDROID_SERIAL=<alias>` は保存済みエイリアスを自動解決します。シームレスに移行するには `alias adb="box-adb"` および `alias scrcpy="box-adb mirror"` を追加してください（または `adb`/`scrcpy` を `box-adb` へシンボリックリンク）。公式 `adb` が `PATH` 外にある場合は `BOX_ADB_ADB_PATH` を設定します。既存エイリアスは `~/.config/box-adb/devices.conf` に保存されます。
 
 古い Box エージェントが動作している端末をアップグレードする場合は、旧ミラーウィンドウを閉じて `box-adb device upgrade-agent SERIAL_OR_ALIAS` を実行すると、対象端末の UI 自動化セッションを安全に引き継ぎます。
 

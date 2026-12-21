@@ -165,7 +165,7 @@ Tải gói tương ứng với hệ điều hành tại [GitHub Releases](https:
 ./box-adb mirror --serial pixel5
 ```
 
-Trên Windows dùng `box-adb.exe`. Chiếu màn hình hỗ trợ cả macOS (VideoToolbox), Windows và Linux (OpenH264 nhúng tĩnh). Lệnh ADB giữ cú pháp, đầu ra và mã thoát của Platform Tools — đồng thời `-s <alias>` và `ANDROID_SERIAL=<alias>` tự động giải mã alias đã lưu. Để chuyển đổi không cần đổi lệnh, thêm `alias adb="box-adb"` và `alias scrcpy="box-adb mirror"` (hoặc tạo symlink `adb`/`scrcpy` trỏ tới `box-adb`). Đặt `BOX_ADB_ADB_PATH` khi binary ADB chính thức nằm ngoài `PATH`. Alias được lưu tại `~/.config/box-remote/devices.conf`.
+Trên Windows dùng `box-adb.exe`. Chiếu màn hình hỗ trợ cả macOS (VideoToolbox), Windows và Linux (OpenH264 nhúng tĩnh). Lệnh ADB giữ cú pháp, đầu ra và mã thoát của Platform Tools — đồng thời `-s <alias>` và `ANDROID_SERIAL=<alias>` tự động giải mã alias đã lưu. Để chuyển đổi không cần đổi lệnh, thêm `alias adb="box-adb"` và `alias scrcpy="box-adb mirror"` (hoặc tạo symlink `adb`/`scrcpy` trỏ tới `box-adb`). Đặt `BOX_ADB_ADB_PATH` khi binary ADB chính thức nằm ngoài `PATH`. Alias được lưu tại `~/.config/box-adb/devices.conf`.
 
 Khi nâng cấp thiết bị đang chạy agent cũ, đóng cửa sổ chiếu màn hình cũ rồi chạy `box-adb device upgrade-agent SERIAL_HOẶC_ALIAS`. Lệnh bàn giao phiên điều khiển giao diện Android trên đúng thiết bị đã chọn.
 

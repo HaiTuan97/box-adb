@@ -78,7 +78,7 @@ fn legacy_names_select_device_and_mcp_modes() {
 #[test]
 fn resolves_alias_for_adb_passthrough_dash_s() {
     let dir = TempDir::new("alias-pass");
-    let cfg_dir = dir.0.join(".config/box-remote");
+    let cfg_dir = dir.0.join(".config/box-adb");
     fs::create_dir_all(&cfg_dir).unwrap();
     fs::write(cfg_dir.join("devices.conf"), "pixel5=08101FDD4000BP\n").unwrap();
 
@@ -102,7 +102,7 @@ fn resolves_alias_for_adb_passthrough_dash_s() {
 #[test]
 fn issue_alias_rewrite_does_not_corrupt_remote_shell_dash_s() {
     let dir = TempDir::new("alias-shell-safe");
-    let cfg_dir = dir.0.join(".config/box-remote");
+    let cfg_dir = dir.0.join(".config/box-adb");
     fs::create_dir_all(&cfg_dir).unwrap();
     fs::write(cfg_dir.join("devices.conf"), "pixel5=08101FDD4000BP\n").unwrap();
 
@@ -127,7 +127,7 @@ fn issue_alias_rewrite_does_not_corrupt_remote_shell_dash_s() {
 #[test]
 fn issue_resolves_attached_dash_s_alias_for_adb_passthrough() {
     let dir = TempDir::new("alias-attached");
-    let cfg_dir = dir.0.join(".config/box-remote");
+    let cfg_dir = dir.0.join(".config/box-adb");
     fs::create_dir_all(&cfg_dir).unwrap();
     fs::write(cfg_dir.join("devices.conf"), "pixel5=08101FDD4000BP\n").unwrap();
 
@@ -152,7 +152,7 @@ fn issue_resolves_attached_dash_s_alias_for_adb_passthrough() {
 #[test]
 fn issue_resolves_android_serial_env_alias_for_adb_passthrough() {
     let dir = TempDir::new("alias-env");
-    let cfg_dir = dir.0.join(".config/box-remote");
+    let cfg_dir = dir.0.join(".config/box-adb");
     fs::create_dir_all(&cfg_dir).unwrap();
     fs::write(cfg_dir.join("devices.conf"), "pixel5=08101FDD4000BP\n").unwrap();
 

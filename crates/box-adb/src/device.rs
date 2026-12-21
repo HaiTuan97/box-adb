@@ -65,7 +65,7 @@ pub fn default_alias_path() -> PathBuf {
     let home = std::env::var_os("HOME")
         .or_else(|| if cfg!(windows) { std::env::var_os("USERPROFILE") } else { None })
         .unwrap_or_else(|| ".".into());
-    PathBuf::from(home).join(".config/box-remote/devices.conf")
+    PathBuf::from(home).join(".config/box-adb/devices.conf")
 }
 
 /// Parse `alias=serial` lines, detecting duplicate alias definitions.

@@ -32,7 +32,7 @@ pub(crate) fn box_help() {
 
 pub(crate) const RECORD_HELP: &str = "Usage: box-adb record <start [file|--file PATH]|stop|status|show [file] [--last N] [--raw]|clear [file]>\n\
 Record device action steps to JSONL so a workflow can be replayed or optimized later.\n\
-  start   Begin recording (default: ~/.config/box-remote/actions.jsonl)\n\
+  start   Begin recording (default: ~/.config/box-adb/actions.jsonl)\n\
   stop    Stop recording (the JSONL file is kept)\n\
   status  Show whether recording is on, the file, step count and size\n\
   show    Print recorded steps (or the raw JSONL with --raw)\n\

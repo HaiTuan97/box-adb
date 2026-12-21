@@ -165,7 +165,7 @@ box-adb device find-text "Threads" pixel5
 ./box-adb mirror --serial pixel5
 ```
 
-Windows에서는 `box-adb.exe`를 사용합니다. 화면 미러링은 macOS (VideoToolbox), Windows, Linux (정적 OpenH264)에서 동작합니다. ADB 명령은 Platform Tools 문법, 출력, 종료 코드를 유지하며 `-s <alias>` / `ANDROID_SERIAL=<alias>`는 저장된 별칭을 자동 해석합니다. 원활한 전환을 위해 `alias adb="box-adb"` 및 `alias scrcpy="box-adb mirror"`를 추가하세요(또는 `adb`/`scrcpy` 심볼릭 링크). 공식 `adb`가 `PATH` 외부에 있으면 `BOX_ADB_ADB_PATH`를 설정하세요. 기존 별칭은 `~/.config/box-remote/devices.conf`에 유지됩니다.
+Windows에서는 `box-adb.exe`를 사용합니다. 화면 미러링은 macOS (VideoToolbox), Windows, Linux (정적 OpenH264)에서 동작합니다. ADB 명령은 Platform Tools 문법, 출력, 종료 코드를 유지하며 `-s <alias>` / `ANDROID_SERIAL=<alias>`는 저장된 별칭을 자동 해석합니다. 원활한 전환을 위해 `alias adb="box-adb"` 및 `alias scrcpy="box-adb mirror"`를 추가하세요(또는 `adb`/`scrcpy` 심볼릭 링크). 공식 `adb`가 `PATH` 외부에 있으면 `BOX_ADB_ADB_PATH`를 설정하세요. 기존 별칭은 `~/.config/box-adb/devices.conf`에 유지됩니다.
 
 구형 Box 에이전트가 실행 중인 기기를 업그레이드할 때는 기존 미러 창을 닫고 `box-adb device upgrade-agent SERIAL_OR_ALIAS`를 실행하면 선택한 기기의 Android UI 자동화 세션이 안전하게 인계됩니다.
 

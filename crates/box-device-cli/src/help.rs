@@ -7,7 +7,7 @@ pub fn usage() -> &'static str {
 pub(crate) fn subcommand_help(prog: &str, cmd: &str) -> Option<String> {
     let msg = match cmd {
         "devices" => format!("Usage: {prog} devices\nList connected ADB devices and aliases."),
-        "alias" => format!("Usage: {prog} alias <set <name> <serial>|remove <name>|list>\nManage device aliases in ~/.config/box-remote/devices.conf."),
+        "alias" => format!("Usage: {prog} alias <set <name> <serial>|remove <name>|list>\nManage device aliases in ~/.config/box-adb/devices.conf."),
         "pair" => format!("Usage: {prog} pair <ip:port> <code>\nPair with an Android 11+ device over Wireless Debugging."),
         "connect" => format!("Usage: {prog} connect <ip:port>\nConnect to a networked ADB device."),
         "disconnect" => format!("Usage: {prog} disconnect [ip:port]\nDisconnect from a networked ADB device (or all if omitted)."),

@@ -66,7 +66,7 @@ def run(args):
         env = {"HOME": str(home), "BOX_ADB_ADB_PATH": platform_adb}
         alias = "phase16"
         backup = {}
-        legacy_config = home / ".config/box-remote"
+        legacy_config = home / ".config/box-adb"
 
         def call_host(argv, *, check=True):
             return subprocess.run(argv, cwd=work, env={**os.environ, **env}, check=check,
@@ -187,5 +187,5 @@ if __name__ == "__main__":
     parser.add_argument("--apk", type=Path, required=True)
     parser.add_argument("--case", choices=("clean", "upgrade"), required=True)
     parser.add_argument("--legacy-mcp", type=Path, default=Path.home() / "bin/box-device-mcp")
-    parser.add_argument("--legacy-config", type=Path, default=Path.home() / ".config/box-remote")
+    parser.add_argument("--legacy-config", type=Path, default=Path.home() / ".config/box-adb")
     run(parser.parse_args())

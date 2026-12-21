@@ -151,7 +151,7 @@ Descarga el archivo para tu sistema operativo desde [GitHub Releases](https://gi
 ./box-adb mirror --serial pixel5
 ```
 
-Para migrar sin fricción, añade `alias adb="box-adb"` y `alias scrcpy="box-adb mirror"`. Si `adb` oficial está fuera de `PATH`, define `BOX_ADB_ADB_PATH`. Los alias se guardan en `~/.config/box-remote/devices.conf`.
+Para migrar sin fricción, añade `alias adb="box-adb"` y `alias scrcpy="box-adb mirror"`. Si `adb` oficial está fuera de `PATH`, define `BOX_ADB_ADB_PATH`. Los alias se guardan en `~/.config/box-adb/devices.conf`.
 
 ## Servidor MCP
 

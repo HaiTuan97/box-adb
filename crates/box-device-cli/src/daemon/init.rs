@@ -1,7 +1,7 @@
 //! Zero-fork shell hooks (`box-adb init zsh|bash|powershell`).
 
 pub fn init_script(shell: &str) -> Result<String, String> {
-    let info_unix = "~/.config/box-remote/daemon.info";
+    let info_unix = "~/.config/box-adb/daemon.info";
     match shell {
         "zsh" => Ok(format!(
             r#"# box-adb zero-fork zsh integration — add `eval "$(box-adb init zsh)"` to ~/.zshrc
@@ -84,7 +84,7 @@ _BOX_ADB_PORT=""
 _BOX_ADB_OPEN=0
 
 _box_adb_connect() {
-  local info_file="$HOME/.config/box-remote/daemon.info"
+  local info_file="$HOME/.config/box-adb/daemon.info"
   if [[ ! -f "$info_file" ]]; then
     command box-adb daemon start >/dev/null 2>&1 || return 1
   fi
@@ -158,7 +158,7 @@ $script:BoxAdbToken  = ""
 $script:BoxAdbPort   = 0
 
 function script:Connect-BoxAdbDaemon {
-    $infoPath = Join-Path $env:USERPROFILE ".config\box-remote\daemon.info"
+    $infoPath = Join-Path $env:USERPROFILE ".config\box-adb\daemon.info"
     if (-not (Test-Path $infoPath)) {
         & (Get-Command box-adb.exe -CommandType Application | Select-Object -First 1) daemon start *> $null
         if (-not (Test-Path $infoPath)) { return $false }

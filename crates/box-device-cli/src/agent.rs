@@ -35,7 +35,7 @@ fn find_agent_artifact(rel_target: &str, file_name: &str) -> Option<PathBuf> {
         candidates.push(dir.join("android").join(file_name));
         candidates.push(dir.join("../../android").join(file_name));
     }
-    candidates.push(user_home_dir().join(".config/box-remote").join(file_name));
+    candidates.push(user_home_dir().join(".config/box-adb").join(file_name));
     candidates.push(Path::new(rel_target).to_path_buf());
     candidates.push(Path::new("../..").join(rel_target));
     candidates.into_iter().find(|p| p.exists())

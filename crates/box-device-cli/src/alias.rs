@@ -8,7 +8,7 @@ pub(crate) fn save_aliases(path: &Path, map: &BTreeMap<String, String>) -> Resul
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let mut out = String::from("# box-remote device aliases (alias=serial)\n");
+    let mut out = String::from("# box-adb device aliases (alias=serial)\n");
     for (k, v) in map {
         out.push_str(&format!("{k}={v}\n"));
     }

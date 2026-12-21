@@ -165,7 +165,7 @@ box-adb device find-text "Threads" pixel5
 ./box-adb mirror --serial pixel5
 ```
 
-На Windows используйте `box-adb.exe`. Зеркало экрана работает на macOS (VideoToolbox), Windows и Linux (статический OpenH264). Команды ADB сохраняют синтаксис, вывод и коды возврата Platform Tools, а `-s <alias>` / `ANDROID_SERIAL=<alias>` автоматически разрешают сохранённые алиасы. Для бесшовного перехода добавьте `alias adb="box-adb"` и `alias scrcpy="box-adb mirror"` (или создайте симлинки). Если официальный `adb` находится вне `PATH`, задайте `BOX_ADB_ADB_PATH`. Сохранённые алиасы хранятся в `~/.config/box-remote/devices.conf`.
+На Windows используйте `box-adb.exe`. Зеркало экрана работает на macOS (VideoToolbox), Windows и Linux (статический OpenH264). Команды ADB сохраняют синтаксис, вывод и коды возврата Platform Tools, а `-s <alias>` / `ANDROID_SERIAL=<alias>` автоматически разрешают сохранённые алиасы. Для бесшовного перехода добавьте `alias adb="box-adb"` и `alias scrcpy="box-adb mirror"` (или создайте симлинки). Если официальный `adb` находится вне `PATH`, задайте `BOX_ADB_ADB_PATH`. Сохранённые алиасы хранятся в `~/.config/box-adb/devices.conf`.
 
 При обновлении устройства со старым Box-агентом закройте окно старого зеркала и выполните `box-adb device upgrade-agent SERIAL_OR_ALIAS` — это передаст сессию автоматизации Android UI на выбранном устройстве.
 

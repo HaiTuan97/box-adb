@@ -18,8 +18,8 @@ pub(crate) fn start_legacy(
     opts: &MirrorArgs,
 ) -> Result<(box_adb::ForwardLease, box_adb::ForwardLease, Option<box_adb::ForwardLease>), String> {
     let home = env::var("HOME").unwrap_or_else(|_| ".".to_owned());
-    let cfg_dex = std::path::PathBuf::from(&home).join(".config/box-remote/classes.dex");
-    let cfg_so = std::path::PathBuf::from(&home).join(".config/box-remote/libbox_agent.so");
+    let cfg_dex = std::path::PathBuf::from(&home).join(".config/box-adb/classes.dex");
+    let cfg_so = std::path::PathBuf::from(&home).join(".config/box-adb/libbox_agent.so");
     let dex_local = [
         Path::new("target/android-shim/classes.dex").to_path_buf(),
         cfg_dex,

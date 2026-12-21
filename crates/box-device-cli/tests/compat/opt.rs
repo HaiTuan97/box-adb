@@ -62,7 +62,7 @@ fn opt_step1_daemon_loop_handles_ping_auth_version_devices_and_stop() {
         .spawn()
         .unwrap();
 
-    let info_path = dir.0.join(".config/box-remote/daemon.info");
+    let info_path = dir.0.join(".config/box-adb/daemon.info");
     let mut info = None;
     for _ in 0..160 {
         if let Some(parsed) = box_cli::daemon::read_daemon_info(&info_path) {

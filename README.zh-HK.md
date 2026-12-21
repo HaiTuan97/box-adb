@@ -165,7 +165,7 @@ box-adb device find-text "Threads" pixel5
 ./box-adb mirror --serial pixel5
 ```
 
-Windows 請使用 `box-adb.exe`。螢幕鏡像支援 macOS (VideoToolbox)、Windows 與 Linux (靜態 OpenH264)。ADB 指令保留 Platform Tools 的語法、輸出與結束狀態，且 `-s <alias>` / `ANDROID_SERIAL=<alias>` 會自動解析已儲存的裝置別名。如需無縫遷移，可加入 `alias adb="box-adb"` 與 `alias scrcpy="box-adb mirror"`（或將 `adb`/`scrcpy` 符號連結至 `box-adb`）。若官方 `adb` 不在 `PATH` 中，可設定 `BOX_ADB_ADB_PATH`。現有別名儲存在 `~/.config/box-remote/devices.conf`。
+Windows 請使用 `box-adb.exe`。螢幕鏡像支援 macOS (VideoToolbox)、Windows 與 Linux (靜態 OpenH264)。ADB 指令保留 Platform Tools 的語法、輸出與結束狀態，且 `-s <alias>` / `ANDROID_SERIAL=<alias>` 會自動解析已儲存的裝置別名。如需無縫遷移，可加入 `alias adb="box-adb"` 與 `alias scrcpy="box-adb mirror"`（或將 `adb`/`scrcpy` 符號連結至 `box-adb`）。若官方 `adb` 不在 `PATH` 中，可設定 `BOX_ADB_ADB_PATH`。現有別名儲存在 `~/.config/box-adb/devices.conf`。
 
 升級運行舊版 Box 代理的裝置時，請先關閉舊版鏡像視窗並執行 `box-adb device upgrade-agent SERIAL_OR_ALIAS`，以在所選裝置上平滑交接 Android UI 自動化工作階段。
 
