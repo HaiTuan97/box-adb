@@ -8,8 +8,6 @@
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · **简体中文** · [繁體中文 (香港)](README.zh-HK.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Русский](README.ru.md) · [Español](README.es.md) · [Português](README.pt-BR.md) · [Bahasa Indonesia](README.id.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [हिन्दी](README.hi.md) · [العربية](README.ar.md) · [ไทย](README.th.md) · [Changelog](CHANGELOG.md)
 
-> **提示** — `box-adb` 暂未开源。欢迎在沙盒环境中试用，并告诉我们你希望在后续版本中加入哪些功能。
-
 ![box-adb — 我们用 Rust 重写了 ADB。最高提速 823×。](pr-images/box-adb-pr-1-benchmark_cn.png)
 
 ## 什么是 box-adb？

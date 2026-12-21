@@ -2,9 +2,7 @@
 
 [English](CONTRIBUTING.md) · **Tiếng Việt**
 
-Cảm ơn bạn đã thử nghiệm **box-adb** và giúp công cụ chạy nhanh, ổn định hơn trên macOS, Linux, Windows và các thiết bị Android.
-
-> **Lưu ý** — `box-adb` hiện chưa open source. Trong khi mã nguồn lõi vẫn đang đóng, chúng tôi rất hoan nghênh các báo lỗi, phản hồi tương thích thiết bị, đề xuất tính năng, kết quả benchmark và Pull Request cho tài liệu, trình cài đặt cũng như bản dịch.
+Cảm ơn bạn đã thử nghiệm **box-adb** và giúp công cụ chạy nhanh, ổn định hơn trên macOS, Linux, Windows và các thiết bị Android. Chúng tôi rất hoan nghênh các báo lỗi, phản hồi tương thích thiết bị, đề xuất tính năng, kết quả benchmark và Pull Request cho mã nguồn, tài liệu, trình cài đặt cũng như bản dịch.
 
 ---
 
@@ -28,9 +26,9 @@ Chào đón các Pull Request cho:
 
 ---
 
-## Quy ước phát triển (Dành cho Maintainer)
+## Quy ước phát triển & Workspace
 
-Đối với thành viên có quyền truy cập mã nguồn workspace:
+Clone kho mã nguồn và đảm bảo đã cài đặt Rust toolchain:
 
 - **Toolchain:** Rust `1.88+` (`edition = "2024"`).
 - **8 Crate trong workspace:** `box-device-proto`, `box-adb`, `box-device-client`, `box-ui-tree`, `box-device-agent`, `box-device-cli`, `box-mirror`, `box-device-mcp`.

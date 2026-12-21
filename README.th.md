@@ -8,8 +8,6 @@
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [繁體中文 (香港)](README.zh-HK.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Português](README.pt-BR.md) · [Bahasa Indonesia](README.id.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Русский](README.ru.md) · [हिन्दी](README.hi.md) · **ภาษาไทย** · [العربية](README.ar.md) · [Changelog](CHANGELOG.md)
 
-> **หมายเหตุ** — `box-adb` ยังไม่เปิดโอเพนซอร์ส สามารถทดลองใช้งานในสภาพแวดล้อม sandbox และแนะนำฟีเจอร์ที่ต้องการเพิ่มเติมได้
-
 ![box-adb — เราเขียน ADB ใหม่ด้วย Rust เร็วขึ้นสูงสุด 823×](pr-images/box-adb-pr-1-benchmark_th.png)
 
 ## box-adb คืออะไร?

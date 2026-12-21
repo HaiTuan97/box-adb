@@ -8,8 +8,6 @@
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [繁體中文 (香港)](README.zh-HK.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Português](README.pt-BR.md) · [Bahasa Indonesia](README.id.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Русский](README.ru.md) · **हिन्दी** · [ภาษาไทย](README.th.md) · [العربية](README.ar.md) · [Changelog](CHANGELOG.md)
 
-> **सूचना** — `box-adb` अभी ओपन सोर्स नहीं है। फिलहाल इसे सैंडबॉक्स में आज़माएँ और बताएँ कि आप आगे कौन-सी सुविधाएँ चाहते हैं।
-
 ![box-adb — हमने ADB को Rust में फिर से लिखा। 823× तक तेज़।](pr-images/box-adb-pr-1-benchmark_hi.png)
 
 ## box-adb क्या है?

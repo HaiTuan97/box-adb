@@ -8,8 +8,6 @@
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [繁體中文 (香港)](README.zh-HK.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · **Русский** · [Español](README.es.md) · [Português](README.pt-BR.md) · [Bahasa Indonesia](README.id.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [हिन्दी](README.hi.md) · [العربية](README.ar.md) · [ไทย](README.th.md) · [Changelog](CHANGELOG.md)
 
-> **Примечание** — исходный код `box-adb` пока не открыт. Вы можете протестировать его в песочнице и подсказать, какие функции стоит добавить дальше.
-
 ![box-adb — Мы переписали ADB на Rust. До 823× быстрее.](pr-images/box-adb-pr-1-benchmark_ru.png)
 
 ## Что такое box-adb?

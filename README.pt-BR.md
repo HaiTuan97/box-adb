@@ -8,8 +8,6 @@
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [繁體中文 (香港)](README.zh-HK.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · **Português** · [Bahasa Indonesia](README.id.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Русский](README.ru.md) · [हिन्दी](README.hi.md) · [ภาษาไทย](README.th.md) · [العربية](README.ar.md) · [Changelog](CHANGELOG.md)
 
-> **Aviso** — `box-adb` ainda não é open source. Por enquanto, experimente em um ambiente sandbox e diga quais recursos você gostaria de ver a seguir.
-
 ![box-adb — Reescrevemos o ADB em Rust. Até 823× mais rápido.](pr-images/box-adb-pr-1-benchmark_pt.png)
 
 ## O que é o box-adb?

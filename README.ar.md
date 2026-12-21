@@ -8,8 +8,6 @@
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [繁體中文 (香港)](README.zh-HK.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Português](README.pt-BR.md) · [Bahasa Indonesia](README.id.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Русский](README.ru.md) · [हिन्दी](README.hi.md) · [ภาษาไทย](README.th.md) · **العربية** · [Changelog](CHANGELOG.md)
 
-> **تنويه** — أداة `box-adb` ليست مفتوحة المصدر بعد. يمكنك تجربتها في بيئة اختبار وإخبارنا بالميزات التي تود إضافتها لاحقاً.
-
 ![box-adb — أعدنا كتابة ADB بلغة Rust. أسرع حتى 823×.](pr-images/box-adb-pr-1-benchmark_ar.png)
 
 ## ما هي أداة box-adb؟

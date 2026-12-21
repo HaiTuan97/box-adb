@@ -2,9 +2,7 @@
 
 **English** · [Tiếng Việt](CONTRIBUTING.vi.md)
 
-Thank you for testing **box-adb** and helping make it faster and more reliable across macOS, Linux, Windows, and Android devices.
-
-> **Heads-up** — `box-adb` is not open source yet. While the core source code remains private, we welcome bug reports, device compatibility feedback, feature requests, benchmark reports, and pull requests for documentation, installers, and translations.
+Thank you for testing **box-adb** and helping make it faster and more reliable across macOS, Linux, Windows, and Android devices. We welcome bug reports, device compatibility feedback, feature requests, benchmark reports, and pull requests for code, documentation, installers, and translations.
 
 ---
 
@@ -28,9 +26,9 @@ Pull requests are welcome for:
 
 ---
 
-## Maintainer & Workspace Conventions
+## Development & Workspace Conventions
 
-For contributors with workspace source access:
+Clone the repository and ensure you have the Rust toolchain installed:
 
 - **Toolchain:** Rust `1.88+` (`edition = "2024"`).
 - **Workspace Crates (8):** `box-device-proto`, `box-adb`, `box-device-client`, `box-ui-tree`, `box-device-agent`, `box-device-cli`, `box-mirror`, `box-device-mcp`.
