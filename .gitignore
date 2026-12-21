@@ -1,12 +1,19 @@
 # Build & toolchains
 target/
+dist/
 .tools/
 **/*.rs.bk
 
 # macOS / editor
 .DS_Store
 
-# Local runtime / personal / scratch files
+# Local runtime / personal / internal docs
+docs/internal/
+AUTONOMY_LOG.md
+FEATURES_INTERNAL.md
+PR.md
+REFACTOR_PLAN.md
+SOCIAL_POST.md
 accounts.md
 automation-failure-notes.md
 session-log.json
@@ -18,3 +25,26 @@ screenshot.jpg
 !pr-images/*.png
 *.apk
 *.log
+
+# Secrets, env & keys
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.cer
+*.crt
+*.mobileprovision
+adbkey
+adbkey.pub
+*credentials*.json
+*secret*.json
+*secrets*.yaml
+*secrets*.yml
+*secrets*.toml
+id_rsa*
+id_ed25519*

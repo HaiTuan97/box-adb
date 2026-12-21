@@ -1,5 +1,5 @@
 box-adb
-Copyright (C) 2026 Bizbox Asia
+Copyright (C) 2026 Bizbox.asia
 
 The single-executable release contains box-adb and its embedded Android agent.
 Users obtain Android SDK Platform Tools separately. The ADB and libusb

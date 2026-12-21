@@ -108,7 +108,7 @@ if [[ "$platform_name" == macos-* ]]; then
     codesign --force --sign "${BOX_ADB_CODE_SIGN_IDENTITY:--}" "$dest/$exe" "$dest/$mirror_exe"
     codesign --verify --strict "$dest/$exe" "$dest/$mirror_exe"
 fi
-cp LICENSE NOTICE README.md README.vi.md CLI_MATRIX.md BENCHMARK.md BENCHMARK.vi.md "$dest/"
+cp LICENSE NOTICE README.md docs/vi/README.vi.md docs/CLI_MATRIX.md docs/BENCHMARK.md docs/vi/BENCHMARK.vi.md "$dest/"
 {
     printf 'box-adb %s\nHost: %s\nAgent: %s (Android ARM64)\n' "$version" "$release_target" "$agent_id"
     printf 'Git: %s\n' "$(git rev-parse HEAD)"

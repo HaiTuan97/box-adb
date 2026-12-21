@@ -15,7 +15,7 @@ members = [
 version = "0.2.0"
 edition = "2024"
 license = "Apache-2.0"
-authors = ["Bizbox Asia"]
+authors = ["Bizbox.asia"]
 repository = "https://git.helium.vn/bizbox/box-adb"
 rust-version = "1.88"
 
