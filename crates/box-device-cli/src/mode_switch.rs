@@ -1,18 +1,85 @@
 //! Shared argument validation for native and delegated ADB mode switches.
 
 use std::collections::BTreeMap;
+use std::env;
+use std::ffi::OsString;
 use std::num::NonZeroU16;
 
-pub struct ModeSwitch<'a> {
-    /// The requested TCP port, or `None` for USB mode.
-    pub port: Option<u16>,
-    pub target: Option<&'a str>,
+use box_adb::AdbClient;
+
+use crate::server::platform_adb_command;
+use crate::target::pick_serial_for_mode_switch;
+
+pub(crate) fn run(
+    prog: &str,
+    args: &[String],
+    target_flags: &[&str],
+    aliases: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    let mode = parse_mode_switch(prog, args, target_flags, aliases)?;
+    if is_unix_server_socket() {
+        let mut forwarded = Vec::new();
+        if let Some(target) = mode.target {
+            forwarded.extend([
+                OsString::from("-s"),
+                OsString::from(target_serial(target, aliases)),
+            ]);
+        }
+        forwarded.push(OsString::from(&args[0]));
+        if let Some(port) = mode.port {
+            forwarded.push(OsString::from(port.to_string()));
+        }
+        let status = platform_adb_command(forwarded, aliases)?
+            .status()
+            .map_err(|error| format!("launch Platform Tools adb: {error}"))?;
+        return if status.success() {
+            Ok(())
+        } else {
+            Err(format!(
+                "Platform Tools adb {} exited with {status}",
+                args[0]
+            ))
+        };
+    }
+
+    let client = AdbClient::connect_default().map_err(|e| e.to_string())?;
+    let serial = pick_serial_for_mode_switch(&client, mode.target, aliases)?;
+    let message = match mode.port {
+        Some(port) => client.tcpip(&serial, port),
+        None => client.usb(&serial),
+    }
+    .map_err(|e| e.to_string())?;
+    if !message.is_empty() {
+        println!("{message}");
+    }
+    Ok(())
 }
 
-pub fn parse_mode_switch<'a>(
+fn is_unix_server_socket() -> bool {
+    env::var("ADB_SERVER_SOCKET").is_ok_and(|socket| {
+        socket.split_once(':').is_some_and(|(kind, name)| {
+            !name.is_empty()
+                && matches!(
+                    kind,
+                    "local" | "localfilesystem" | "localabstract" | "localreserved"
+                )
+        })
+    })
+}
+
+fn target_serial<'a>(target: &'a str, aliases: &'a BTreeMap<String, String>) -> &'a str {
+    aliases.get(target).map(String::as_str).unwrap_or(target)
+}
+
+struct ModeSwitch<'a> {
+    port: Option<u16>,
+    target: Option<&'a str>,
+}
+
+fn parse_mode_switch<'a>(
     prog: &str,
     args: &'a [String],
-    global_target: Option<&'a str>,
+    target_flags: &[&'a str],
     aliases: &BTreeMap<String, String>,
 ) -> Result<ModeSwitch<'a>, String> {
     let (port, positional_target) = match args {
@@ -30,22 +97,17 @@ pub fn parse_mode_switch<'a>(
         }
         _ => return Err(format!("usage: {prog} <tcpip|usb>")),
     };
-    if let (Some(global), Some(positional)) = (global_target, positional_target) {
-        let global_serial = aliases.get(global).map(String::as_str).unwrap_or(global);
-        let positional_serial = aliases
-            .get(positional)
-            .map(String::as_str)
-            .unwrap_or(positional);
-        if global_serial != positional_serial {
-            return Err(format!(
-                "conflicting device selectors: -s {global:?} and positional target {positional:?}"
-            ));
-        }
+    let target = positional_target.or_else(|| target_flags.last().copied());
+    if let Some(target) = target
+        && let Some(conflict) = target_flags
+            .iter()
+            .find(|selector| target_serial(selector, aliases) != target_serial(target, aliases))
+    {
+        return Err(format!(
+            "conflicting device selectors: {conflict:?} and {target:?}"
+        ));
     }
-    Ok(ModeSwitch {
-        port,
-        target: positional_target.or(global_target),
-    })
+    Ok(ModeSwitch { port, target })
 }
 
 fn parse_tcpip_operands<'a>(

@@ -25,7 +25,7 @@ pub fn run_with_prog(prog: &str, args: &[String]) -> Result<(), String> {
 }
 
 fn run_with_prog_inner(prog: &str, args: &[String]) -> Result<(), String> {
-    let mut global_target: Option<String> = None;
+    let mut target_flags = Vec::new();
     let mut direct_usb = false;
     let mut transport = box_adb::Transport::from_env()
         .map_err(|e| e.to_string())?
@@ -59,16 +59,24 @@ fn run_with_prog_inner(prog: &str, args: &[String]) -> Result<(), String> {
             let val = args
                 .get(idx + 1)
                 .ok_or_else(|| format!("usage: {prog} -s <serial_or_alias> <command> ..."))?;
-            global_target = Some(val.clone());
+            target_flags.push(val.as_str());
             idx += 2;
             continue;
         }
         if !is_pass_subcmd
-            && let Some(val) = a
-                .strip_prefix("--serial=")
-                .or_else(|| if rest_owned.is_empty() { a.strip_prefix("-s").filter(|v| !v.is_empty()) } else { None })
+            && let Some(val) = a.strip_prefix("--serial=").or_else(|| {
+                if rest_owned.is_empty()
+                    || rest_owned
+                        .first()
+                        .is_some_and(|cmd| matches!(cmd.as_str(), "tcpip" | "usb"))
+                {
+                    a.strip_prefix("-s").filter(|v| !v.is_empty())
+                } else {
+                    None
+                }
+            })
         {
-            global_target = Some(val.to_owned());
+            target_flags.push(val);
             idx += 1;
             continue;
         }
@@ -76,6 +84,7 @@ fn run_with_prog_inner(prog: &str, args: &[String]) -> Result<(), String> {
         idx += 1;
     }
     let args = &rest_owned;
+    let global_target = target_flags.last().copied();
 
     let cmd = args.first().map(String::as_str).unwrap_or("help");
     match cmd {
@@ -149,22 +158,24 @@ fn run_with_prog_inner(prog: &str, args: &[String]) -> Result<(), String> {
         return Ok(());
     }
 
-    let client = AdbClient::connect_default().map_err(|e| e.to_string())?;
+    if matches!(cmd, "tcpip" | "usb") {
+        return crate::mode_switch::run(prog, args, &target_flags, &aliases);
+    }
 
+    let client = AdbClient::connect_default().map_err(|e| e.to_string())?;
     match cmd {
         "devices" | "pair" | "connect" | "status" | "apps" | "launch" | "ls" | "pull" => {
-            commands::run_device(&client, args, global_target.as_deref(), &aliases, prog, transport)?
+            commands::run_device(&client, args, global_target, &aliases, prog, transport)?
         }
         "dump-ui" | "find-text" | "force-stop" | "stop" | "push" | "screenshot" | "screencap"
         | "tap" | "swipe" | "key" | "logcat" => {
-            commands::run_ui_input(&client, args, global_target.as_deref(), &aliases, prog)?
+            commands::run_ui_input(&client, args, global_target, &aliases, prog)?
         }
-        "forwards" | "forward" | "kill-forward" | "type" | "long-press" | "screen" | "clipboard" => {
-            commands::run_ports_text(&client, args, global_target.as_deref(), &aliases, prog)?
-        }
-        "shell" | "upgrade-agent" | "disconnect" | "tcpip" | "usb" | "install" | "uninstall" | "reverses"
+        "forwards" | "forward" | "kill-forward" | "type" | "long-press" | "screen"
+        | "clipboard" => commands::run_ports_text(&client, args, global_target, &aliases, prog)?,
+        "shell" | "upgrade-agent" | "disconnect" | "install" | "uninstall" | "reverses"
         | "reverse" | "kill-reverse" => {
-            commands::run_system_apps(&client, args, global_target.as_deref(), &aliases, prog)?
+            commands::run_system_apps(&client, args, global_target, &aliases, prog)?
         }
         _ => {
             return Err(format!(

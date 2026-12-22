@@ -5,8 +5,7 @@ use std::path::Path;
 
 use box_adb::{AdbClient, InstallOptions};
 
-use crate::parse_mode_switch;
-use crate::target::{pick_serial, pick_serial_for_mode_switch};
+use crate::target::pick_serial;
 
 pub(crate) fn run(
     client: &AdbClient,
@@ -48,18 +47,6 @@ pub(crate) fn run(
         "disconnect" => {
             let addr = args.get(1).map(String::as_str).unwrap_or("");
             println!("{}", client.disconnect_wireless(addr).map_err(|e| e.to_string())?);
-        }
-        "tcpip" | "usb" => {
-            let mode = parse_mode_switch(prog, args, global_target, aliases)?;
-            let serial = pick_serial_for_mode_switch(client, mode.target, aliases)?;
-            let msg = match mode.port {
-                Some(port) => client.tcpip(&serial, port),
-                None => client.usb(&serial),
-            }
-            .map_err(|e| e.to_string())?;
-            if !msg.is_empty() {
-                println!("{msg}");
-            }
         }
         "install" => {
             let mut pos: Vec<&str> = Vec::new();

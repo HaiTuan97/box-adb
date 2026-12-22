@@ -50,7 +50,7 @@ fn run() -> Result<(), String> {
     // before `device`, `mirror`, or a natively handled adb command (`tcpip`, `usb`).
     {
         let mut idx = 0usize;
-        let mut pre_target: Option<OsString> = None;
+        let mut pre_targets = Vec::new();
         let mut server_host: Option<OsString> = None;
         let mut server_port_raw: Option<String> = None;
         let mut server_socket: Option<OsString> = None;
@@ -70,13 +70,13 @@ fn run() -> Result<(), String> {
                 break;
             }
             if matches!(cur, "-s" | "--serial") && idx + 1 < args.len() {
-                pre_target = Some(args[idx + 1].clone());
+                pre_targets.push(args[idx + 1].clone());
                 idx += 2;
             } else if let Some(val) = cur
                 .strip_prefix("--serial=")
                 .or_else(|| cur.strip_prefix("-s").filter(|v| !v.is_empty()))
             {
-                pre_target = Some(OsString::from(val));
+                pre_targets.push(OsString::from(val));
                 idx += 1;
             } else if cur == "-H" && idx + 1 < args.len() {
                 server_host = Some(args[idx + 1].clone());
@@ -92,25 +92,6 @@ fn run() -> Result<(), String> {
             }
         }
         if let Some(sub) = route {
-            if matches!(sub.as_str(), "tcpip" | "usb") {
-                let inherited_socket =
-                    if server_socket.is_none() && server_host.is_none() && server_port_raw.is_none() {
-                        env::var_os("ADB_SERVER_SOCKET")
-                    } else {
-                        None
-                    };
-                if server_socket
-                    .as_deref()
-                    .or(inherited_socket.as_deref())
-                    .is_some_and(adb_compat::is_unix_server_socket)
-                {
-                    return adb_compat::unix_socket_mode_switch(
-                        server_socket,
-                        pre_target,
-                        args.split_off(idx),
-                    );
-                }
-            }
             if let Some(sock) = server_socket {
                 // SAFETY: single-threaded CLI entrypoint before spawning threads.
                 unsafe { env::set_var("ADB_SERVER_SOCKET", sock) };
@@ -139,8 +120,11 @@ fn run() -> Result<(), String> {
                 }
             }
             let rest = args.split_off(idx);
-            let mut reordered = Vec::with_capacity(rest.len() + 2);
-            if let Some(target) = pre_target {
+            let mut reordered = Vec::with_capacity(rest.len() + pre_targets.len() * 2);
+            if sub == "mirror" && pre_targets.len() > 1 {
+                pre_targets.drain(..pre_targets.len() - 1);
+            }
+            for target in pre_targets {
                 reordered.push(OsString::from("-s"));
                 reordered.push(target);
             }

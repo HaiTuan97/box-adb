@@ -1,6 +1,8 @@
 //! ADB server discovery, auto-start and Platform Tools lookup.
 
+use std::collections::BTreeMap;
 use std::env;
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -8,6 +10,26 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use box_adb::AdbClient;
+
+const ADAPTER_ACTIVE: &str = "BOX_ADB_ADAPTER_ACTIVE";
+
+/// Build a Platform Tools invocation that inherits the selected server.
+pub fn platform_adb_command(
+    args: Vec<OsString>,
+    aliases: &BTreeMap<String, String>,
+) -> Result<Command, String> {
+    if env::var_os(ADAPTER_ACTIVE).is_some() {
+        return Err("recursive Platform Tools adapter invocation".to_owned());
+    }
+    let mut command = Command::new(platform_adb()?);
+    command.args(args).env(ADAPTER_ACTIVE, "1");
+    if let Ok(env_serial) = env::var("ANDROID_SERIAL")
+        && let Some(resolved) = aliases.get(&env_serial)
+    {
+        command.env("ANDROID_SERIAL", resolved);
+    }
+    Ok(command)
+}
 
 /// Locate the Platform Tools `adb` executable, skipping box-adb itself.
 pub fn platform_adb() -> Result<PathBuf, String> {
