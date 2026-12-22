@@ -1,25 +1,26 @@
 //! Cached remote sessions and the per-device session pool.
 
 use std::collections::BTreeMap;
+use std::net::SocketAddr;
 use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
-use box_adb::{AdbClient, DEFAULT_ADB_ADDR, ForwardLease, default_alias_path, load_aliases_checked, resolve_target};
+use box_adb::{AdbClient, ForwardLease, default_alias_path, load_aliases_checked, resolve_target};
 use box_client::RemoteClient;
 
-use crate::agent::{allocate_forward_port, find_agent_artifact, push_if_needed};
+use crate::agent::{find_agent_artifact, push_if_needed};
 
-pub(crate) struct CachedSession {
-    pub(crate) port: u16,
-    pub(crate) owned_forward: bool,
+struct CachedSession {
     client: RemoteClient,
     _lease: Option<ForwardLease>,
 }
 
+type DeviceSessions = BTreeMap<String, CachedSession>;
+
 #[derive(Default)]
 pub struct RemoteSessionPool {
-    pub(crate) sessions: BTreeMap<String, CachedSession>,
+    sessions: BTreeMap<SocketAddr, DeviceSessions>,
 }
 
 pub(crate) static REMOTE_POOL: Mutex<Option<RemoteSessionPool>> = Mutex::new(None);
@@ -30,63 +31,41 @@ pub(crate) fn pick_serial(client: &AdbClient, explicit: Option<&str>) -> Result<
     resolve_target(&devices, &aliases, explicit).map_err(|e| e.to_string())
 }
 
-impl RemoteSessionPool {
-    fn ensure_connected(&mut self, adb_addr: &str, serial_opt: Option<&str>) -> Result<String, String> {
-        let adb = AdbClient::new(adb_addr).map_err(|e| e.to_string())?;
-        let devices = adb.list_devices().map_err(|e| e.to_string())?;
-        let aliases = load_aliases_checked(&default_alias_path()).map_err(|e| e.to_string())?;
-        let serial = resolve_target(&devices, &aliases, serial_opt).map_err(|e| e.to_string())?;
-
+impl CachedSession {
+    fn connect(adb: &AdbClient, serial: &str) -> Result<Self, String> {
         if let Some(agent) = box_client::agent::embedded() {
-            let (client, lease) = agent.connect_control(&adb, &serial)?;
-            self.sessions.insert(serial.clone(), CachedSession {
-                port: lease.port,
-                owned_forward: false,
+            let (client, lease) = agent.connect_control(adb, serial)?;
+            return Ok(Self {
                 client,
                 _lease: Some(lease),
             });
-            return Ok(serial);
         }
 
+        let control = "localabstract:pixel5_remote_ctrl";
         let forwards = adb.list_forwards().unwrap_or_default();
-        if let Some(existing) = forwards
+        if let Some(port) = forwards
             .iter()
-            .find(|f| f.serial == serial && f.remote == "localabstract:pixel5_remote_ctrl")
-            && let Some(port_str) = existing.local.strip_prefix("tcp:")
-            && let Ok(port) = port_str.parse::<u16>()
-            && let Ok(mut c) = RemoteClient::connect(("127.0.0.1", port))
-            && c.ping(1).is_ok()
+            .filter(|f| f.serial == serial && f.remote == control)
+            .find_map(|f| f.local.strip_prefix("tcp:")?.parse::<u16>().ok())
         {
-            self.sessions.insert(
-                serial.clone(),
-                CachedSession {
-                    port,
-                    owned_forward: false,
-                    client: c,
+            let mut addr = adb.addr();
+            addr.set_port(port);
+            if let Some(client) = ping_agent(addr) {
+                return Ok(Self {
+                    client,
                     _lease: None,
-                },
-            );
-            return Ok(serial);
+                });
+            }
         }
 
-        let port = allocate_forward_port(&forwards)?;
-        let local_spec = format!("tcp:{port}");
-        adb.forward(&serial, &local_spec, "localabstract:pixel5_remote_ctrl")
+        let lease = adb
+            .acquire_fresh_forward(serial, control)
             .map_err(|e| e.to_string())?;
-
-        if let Ok(mut c) = RemoteClient::connect(("127.0.0.1", port))
-            && c.ping(1).is_ok()
-        {
-            self.sessions.insert(
-                serial.clone(),
-                CachedSession {
-                    port,
-                    owned_forward: true,
-                    client: c,
-                    _lease: None,
-                },
-            );
-            return Ok(serial);
+        if let Some(client) = ping_agent(lease.addr()) {
+            return Ok(Self {
+                client,
+                _lease: Some(lease),
+            });
         }
 
         let dex_path = find_agent_artifact("target/android-shim/classes.dex", "classes.dex")
@@ -97,16 +76,22 @@ impl RemoteSessionPool {
         )
         .ok_or("libbox_agent.so not found")?;
 
-        push_if_needed(&adb, &serial, &dex_path, "/data/local/tmp/classes.dex", 0o644)?;
-        push_if_needed(&adb, &serial, &so_path, "/data/local/tmp/libbox_agent.so", 0o755)?;
+        push_if_needed(adb, serial, &dex_path, "/data/local/tmp/classes.dex", 0o644)?;
+        push_if_needed(
+            adb,
+            serial,
+            &so_path,
+            "/data/local/tmp/libbox_agent.so",
+            0o755,
+        )?;
 
         let server_running = adb
-            .shell(&serial, "pgrep -f '[c]om.bizbox.boxagent.Server' || true")
+            .shell(serial, "pgrep -f '[c]om.bizbox.boxagent.Server' || true")
             .map(|s| !s.trim().is_empty())
             .unwrap_or(false);
         if !server_running {
             let adb_bg = adb.clone();
-            let serial_bg = serial.clone();
+            let serial_bg = serial.to_owned();
             thread::spawn(move || {
                 let _ = adb_bg.shell_long_lived(
                     &serial_bg,
@@ -116,24 +101,38 @@ impl RemoteSessionPool {
         }
 
         for _ in 0..35 {
-            if let Ok(mut c) = RemoteClient::connect(("127.0.0.1", port))
-                && c.ping(1).is_ok()
-            {
-                self.sessions.insert(
-                    serial.clone(),
-                    CachedSession {
-                        port,
-                        owned_forward: true,
-                        client: c,
-                        _lease: None,
-                    },
-                );
-                return Ok(serial);
+            if let Some(client) = ping_agent(lease.addr()) {
+                return Ok(Self {
+                    client,
+                    _lease: Some(lease),
+                });
             }
             thread::sleep(Duration::from_millis(120));
         }
-        let _ = adb.kill_forward(&serial, &local_spec);
         Err(format!("timed out starting box-agent on {serial}"))
+    }
+}
+
+fn ping_agent(addr: SocketAddr) -> Option<RemoteClient> {
+    let mut client = RemoteClient::connect(addr).ok()?;
+    (client.ping(1).ok() == Some(1)).then_some(client)
+}
+
+fn open_session(
+    sessions: &mut DeviceSessions,
+    adb: &AdbClient,
+    serial_opt: Option<&str>,
+) -> Result<String, String> {
+    let serial = pick_serial(adb, serial_opt)?;
+    sessions.insert(serial.clone(), CachedSession::connect(adb, &serial)?);
+    Ok(serial)
+}
+
+impl RemoteSessionPool {
+    pub(crate) fn disconnect(&mut self, adb: &AdbClient, serial: &str) {
+        if let Some(sessions) = self.sessions.get_mut(&adb.addr()) {
+            sessions.remove(serial);
+        }
     }
 
     pub fn with_remote<T>(
@@ -142,33 +141,38 @@ impl RemoteSessionPool {
         serial_opt: Option<&str>,
         f: impl Fn(&mut RemoteClient) -> Result<T, String>,
     ) -> Result<(String, T), String> {
+        let adb = AdbClient::new(adb_addr).map_err(|e| e.to_string())?;
+        self.with_adb(&adb, serial_opt, f)
+    }
+
+    fn with_adb<T>(
+        &mut self,
+        adb: &AdbClient,
+        serial_opt: Option<&str>,
+        f: impl Fn(&mut RemoteClient) -> Result<T, String>,
+    ) -> Result<(String, T), String> {
+        let sessions = self.sessions.entry(adb.addr()).or_default();
         let candidate_key: Option<String> = match serial_opt {
-            Some(s) if self.sessions.contains_key(s) => Some(s.to_owned()),
+            Some(s) if sessions.contains_key(s) => Some(s.to_owned()),
             Some(alias) => load_aliases_checked(&default_alias_path())
                 .ok()
                 .and_then(|map| map.get(alias).cloned())
-                .filter(|resolved| self.sessions.contains_key(resolved)),
-            None if self.sessions.len() == 1 => self.sessions.keys().next().cloned(),
+                .filter(|resolved| sessions.contains_key(resolved)),
+            None if sessions.len() == 1 => sessions.keys().next().cloned(),
             None => None,
         };
         if let Some(s) = candidate_key
-            && let Some(sess) = self.sessions.get_mut(&s)
+            && let Some(sess) = sessions.get_mut(&s)
         {
             match f(&mut sess.client) {
                 Ok(v) => return Ok((s, v)),
                 Err(_) => {
-                    if let Some(old) = self.sessions.remove(&s)
-                        && old.owned_forward
-                        && let Ok(adb) = AdbClient::new(adb_addr)
-                    {
-                        let _ = adb.kill_forward(&s, &format!("tcp:{}", old.port));
-                    }
+                    sessions.remove(&s);
                 }
             }
         }
-        let serial = self.ensure_connected(adb_addr, serial_opt)?;
-        let sess = self
-            .sessions
+        let serial = open_session(sessions, adb, serial_opt)?;
+        let sess = sessions
             .get_mut(&serial)
             .ok_or_else(|| format!("missing cached session for {serial}"))?;
         let val = f(&mut sess.client)?;
@@ -190,13 +194,15 @@ pub(crate) fn with_cached_remote_with_serial<T>(
     if std::env::var_os("BOX_REMOTE_ADB_ONLY").is_some() {
         return Err("ADB-only session".into());
     }
+    let adb = AdbClient::connect_default().map_err(|e| e.to_string())?;
     let mut guard = REMOTE_POOL.lock().map_err(|_| "lock poisoned".to_owned())?;
     let pool = guard.get_or_insert_with(RemoteSessionPool::default);
-    pool.with_remote(DEFAULT_ADB_ADDR, serial_opt, f)
+    pool.with_adb(&adb, serial_opt, f)
 }
 
 /// Fall back only if an agent was unavailable before the operation started.
 pub(crate) fn with_agent_action<T>(
+    adb: &AdbClient,
     serial: &str,
     f: impl FnOnce(&mut RemoteClient) -> Result<T, box_client::RemoteError>,
 ) -> Result<Option<T>, String> {
@@ -205,20 +211,20 @@ pub(crate) fn with_agent_action<T>(
     }
     let mut guard = REMOTE_POOL.lock().map_err(|_| "lock poisoned")?;
     let pool = guard.get_or_insert_with(RemoteSessionPool::default);
-    if let Some(session) = pool.sessions.get_mut(serial)
+    let sessions = pool.sessions.entry(adb.addr()).or_default();
+    if let Some(session) = sessions.get_mut(serial)
         && session.client.ping(1).is_ok()
     {
-        return f(&mut session.client).map(Some).map_err(|e| format!("{e:?}"));
+        return f(&mut session.client)
+            .map(Some)
+            .map_err(|e| format!("{e:?}"));
     }
-    if let Some(old) = pool.sessions.remove(serial)
-        && old.owned_forward
-        && let Ok(adb) = AdbClient::connect_default()
-    {
-        let _ = adb.kill_forward(serial, &format!("tcp:{}", old.port));
-    }
-    if pool.ensure_connected(DEFAULT_ADB_ADDR, Some(serial)).is_err() {
+    sessions.remove(serial);
+    let Ok(serial) = open_session(sessions, adb, Some(serial)) else {
         return Ok(None);
-    }
-    let session = pool.sessions.get_mut(serial).ok_or("missing agent session")?;
-    f(&mut session.client).map(Some).map_err(|e| format!("{e:?}"))
+    };
+    let session = sessions.get_mut(&serial).ok_or("missing agent session")?;
+    f(&mut session.client)
+        .map(Some)
+        .map_err(|e| format!("{e:?}"))
 }

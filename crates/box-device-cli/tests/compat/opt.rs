@@ -1,5 +1,46 @@
 use super::*;
 
+const MISPLACED_TRANSPORT_FLAGS: &[(&[&str], &str)] = &[
+    (&["device", "--direct-usb", "status"], "--direct-usb"),
+    (&["device", "status", "--direct-usb"], "--direct-usb"),
+    (
+        &["device", "--transport", "legacy-cli", "shell", "true"],
+        "legacy transports",
+    ),
+    (
+        &["device", "--transport=legacy-shim", "tcpip", "5555"],
+        "legacy transports",
+    ),
+];
+
+#[test]
+fn t16_27_cli_rejects_misplaced_transport_flags_before_contacting_adb() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let socket = format!("tcp:{}", listener.local_addr().unwrap());
+    let home = TempDir::new("invalid-transport");
+    for (args, flag) in MISPLACED_TRANSPORT_FLAGS {
+        let output = Command::new(BOX)
+            .env("HOME", &home.0)
+            .env("ADB_SERVER_SOCKET", &socket)
+            .env_remove("BOX_ADB_TRANSPORT")
+            .args(*args)
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{args:?}");
+        let message = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            message.contains(flag)
+                && message.contains("only supported by `box-adb device devices`"),
+            "{message}"
+        );
+    }
+    listener.set_nonblocking(true).unwrap();
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+}
+
 #[test]
 fn opt_step1_init_scripts_cover_zsh_bash_and_powershell() {
     for (sh, needle) in [
@@ -165,6 +206,17 @@ fn opt_step1_daemon_loop_handles_ping_auth_version_devices_and_stop() {
     )
     .unwrap();
     assert_eq!(usb_code, 0, "daemon --direct-usb devices failed: {usb_err}");
+
+    for (args, flag) in MISPLACED_TRANSPORT_FLAGS.iter().take(3) {
+        let (output, error, code) =
+            box_cli::daemon::send_daemon_command(port, &token, ".", args).unwrap();
+        assert_ne!(code, 0, "{args:?}");
+        assert!(output.is_empty(), "{output}");
+        assert!(
+            error.contains(flag) && error.contains("only supported by `box-adb device devices`"),
+            "{error}"
+        );
+    }
 
     // 4. Clean shutdown via __STOP__.
     let (stopped, _, code) =

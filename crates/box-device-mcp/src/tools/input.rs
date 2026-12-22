@@ -21,7 +21,7 @@ pub(crate) fn call(name: &str, args: &Value) -> Result<Value, String> {
             let meta = parse_key_metastate(args)?;
             let adb = AdbClient::connect_default().map_err(|e| e.to_string())?;
             let serial = pick_serial(&adb, serial_opt)?;
-            let transport = if with_agent_action(&serial, |remote| {
+            let transport = if with_agent_action(&adb, &serial, |remote| {
                 if meta == 0 {
                     remote.inject_key(key)?;
                 } else {
@@ -44,7 +44,7 @@ pub(crate) fn call(name: &str, args: &Value) -> Result<Value, String> {
             let clear_first = args.get("clear_first").and_then(Value::as_bool).unwrap_or(false);
             let adb = AdbClient::connect_default().map_err(|e| e.to_string())?;
             let serial = pick_serial(&adb, serial_opt)?;
-            with_agent_action(&serial, |r| send_text_action(r, text, paste, clear_first))?
+            with_agent_action(&adb, &serial, |r| send_text_action(r, text, paste, clear_first))?
                 .ok_or("Android agent unavailable for text input")?;
             Ok(json!({
                 "chars": text.chars().count(),

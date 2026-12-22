@@ -1,5 +1,6 @@
 //! Deployment for the Android payload bundled into a release executable.
 
+use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -92,12 +93,12 @@ impl AgentBundle {
     ) -> Result<(RemoteClient, ForwardLease), String> {
         let socket = self.control_socket();
         let lease = forward(adb, serial, &socket)?;
-        if let Some(client) = ping(lease.port) {
+        if let Some(client) = ping(lease.addr()) {
             return Ok((client, lease));
         }
         let (dex, native) = self.deploy(adb, serial)?;
         launch(adb, serial, &dex, &native, [&socket, "", ""], 1280)?;
-        wait_for_control(lease.port).map(|client| (client, lease))
+        wait_for_control_at(lease.addr()).map(|client| (client, lease))
     }
 
     /// Hand off Android's single UiAutomation session on an explicitly selected device.
@@ -210,7 +211,7 @@ fn control_processes(output: &str) -> Result<Vec<String>, String> {
 fn stop_control(adb: &AdbClient, serial: &str, socket: &str) -> Result<(), String> {
     let lease = forward(adb, serial, socket)?;
     // The app_process main thread can exit before the shutdown reply is written.
-    let shutdown = wait_for_control(lease.port).and_then(|mut client| {
+    let shutdown = wait_for_control_at(lease.addr()).and_then(|mut client| {
         client
             .shutdown()
             .map_err(|error| format!("stop previous agent {socket}: {error:?}"))
@@ -289,14 +290,18 @@ fn launch(
         .map_err(|_| "agent startup did not return a PID".to_owned())
 }
 
-fn ping(port: u16) -> Option<RemoteClient> {
-    let mut client = RemoteClient::connect(("127.0.0.1", port)).ok()?;
+fn ping(addr: SocketAddr) -> Option<RemoteClient> {
+    let mut client = RemoteClient::connect(addr).ok()?;
     (client.ping(1).ok() == Some(1)).then_some(client)
 }
 
 pub fn wait_for_control(port: u16) -> Result<RemoteClient, String> {
+    wait_for_control_at(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
+}
+
+fn wait_for_control_at(addr: SocketAddr) -> Result<RemoteClient, String> {
     for _ in 0..40 {
-        if let Some(client) = ping(port) {
+        if let Some(client) = ping(addr) {
             return Ok(client);
         }
         thread::sleep(Duration::from_millis(120));

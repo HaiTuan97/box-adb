@@ -1,7 +1,6 @@
 //! On-device agent artifacts, forwarding and JSON UI parsing.
 
 use std::fs;
-use std::net::TcpListener;
 use std::path::Path;
 
 use box_adb::AdbClient;
@@ -70,14 +69,4 @@ pub(crate) fn push_if_needed(adb: &AdbClient, serial: &str, local: &Path, remote
     }
     adb.sync_send(serial, remote, mode, 1_700_000_000, &data)
         .map_err(|e| format!("sync_send {remote}: {e}"))
-}
-
-pub(crate) fn allocate_forward_port(forwards: &[box_adb::ForwardEntry]) -> Result<u16, String> {
-    let used_27183 = forwards.iter().any(|f| f.local == "tcp:27183");
-    if !used_27183 {
-        return Ok(27183);
-    }
-    let sock = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
-    let port = sock.local_addr().map_err(|e| e.to_string())?.port();
-    Ok(port)
 }

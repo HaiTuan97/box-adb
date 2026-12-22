@@ -1,4 +1,4 @@
-//! Parse the global device options shared by live dispatch and replay validation.
+//! Parse the global device options shared by live, daemon and replay dispatch.
 
 use box_adb::Transport;
 
@@ -17,6 +17,7 @@ impl<'a> DeviceArgs<'a> {
     ) -> Result<Self, String> {
         let mut target_flags = Vec::new();
         let mut direct_usb = false;
+        let mut explicit_transport = false;
         let mut rest_owned: Vec<String> = Vec::with_capacity(args.len());
         let mut idx = 0;
         while idx < args.len() {
@@ -34,11 +35,13 @@ impl<'a> DeviceArgs<'a> {
                     format!("usage: {prog} --transport <native|legacy-cli|legacy-shim>")
                 })?;
                 transport = Transport::parse(val).map_err(|e| e.to_string())?;
+                explicit_transport = true;
                 idx += 2;
                 continue;
             }
             if !is_pass_subcmd && let Some(val) = a.strip_prefix("--transport=") {
                 transport = Transport::parse(val).map_err(|e| e.to_string())?;
+                explicit_transport = true;
                 idx += 1;
                 continue;
             }
@@ -70,12 +73,26 @@ impl<'a> DeviceArgs<'a> {
             rest_owned.push(a.clone());
             idx += 1;
         }
-        Ok(Self {
+        let parsed = Self {
             argv: rest_owned,
             target_flags,
             direct_usb,
             transport,
-        })
+        };
+        let command = parsed.command();
+        if command != "devices" {
+            if direct_usb {
+                return Err(format!(
+                    "--direct-usb is only supported by `{prog} devices` (got `{command}`)"
+                ));
+            }
+            if explicit_transport && transport != Transport::Native {
+                return Err(format!(
+                    "legacy transports are only supported by `{prog} devices` (got `{command}`)"
+                ));
+            }
+        }
+        Ok(parsed)
     }
 
     pub(crate) fn command(&self) -> &str {

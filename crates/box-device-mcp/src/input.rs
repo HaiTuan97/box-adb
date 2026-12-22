@@ -126,7 +126,7 @@ pub(crate) fn run_gesture(adb: &AdbClient, serial: &str, from: (i32, i32), to: (
     if [from.0, from.1, to.0, to.1].into_iter().any(|x| x < 0) {
         return Err("gesture coordinates must be nonnegative".into());
     }
-    if with_agent_action(serial, |remote| remote.timed_swipe(from, to, Duration::from_millis(ms)))?.is_some() {
+    if with_agent_action(adb, serial, |remote| remote.timed_swipe(from, to, Duration::from_millis(ms)))?.is_some() {
         Ok("fast_socket")
     } else {
         operations::checked_shell(adb, serial, &format!("input swipe {} {} {} {} {ms}", from.0, from.1, to.0, to.1))?;

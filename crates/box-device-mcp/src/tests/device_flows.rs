@@ -75,7 +75,6 @@ fn t13_01_alternating_serial_ignores_foreign_forward() {
         forwards: vec![("SER_A".to_owned(), 27183, "localabstract:pixel5_remote_ctrl".to_owned())],
         discovery_count: 0,
         dev_ports,
-        proxies_started: vec![27183],
     }));
     let adb_addr = spawn_mock_adb(Arc::clone(&state));
     let mut pool = RemoteSessionPool::default();
@@ -103,7 +102,6 @@ fn t13_02_cache_hit_skips_adb_discovery_and_switches_a_a_b_a() {
         ],
         discovery_count: 0,
         dev_ports,
-        proxies_started: vec![dev_a.port, dev_b.port],
     }));
     let adb_addr = spawn_mock_adb(Arc::clone(&state));
     let mut pool = RemoteSessionPool::default();
@@ -137,7 +135,6 @@ fn t13_03_reconnect_online_and_offline_preserves_other_device() {
         ],
         discovery_count: 0,
         dev_ports,
-        proxies_started: vec![dev_a.port, dev_b.port],
     }));
     let adb_addr = spawn_mock_adb(Arc::clone(&state));
     let mut pool = RemoteSessionPool::default();
@@ -159,6 +156,50 @@ fn t13_03_reconnect_online_and_offline_preserves_other_device() {
 
     let (_, ma) = pool.with_remote(&adb_addr, Some("SER_A"), |r| r.exec_shell("m").map_err(|e| format!("{e:?}"))).unwrap();
     assert_eq!(ma.trim(), "Model-A");
+}
+
+#[test]
+fn t16_26_same_serial_uses_the_selected_adb_endpoint_and_cleans_up_there() {
+    let serial = "SHARED";
+    let first = spawn_mock_device("First endpoint");
+    let second = spawn_mock_device("Second endpoint");
+    let mock_state = |port| Arc::new(Mutex::new(MockAdbState {
+        devices: vec![(serial.to_owned(), true)],
+        forwards: Vec::new(),
+        discovery_count: 0,
+        dev_ports: BTreeMap::from([(serial.to_owned(), port)]),
+    }));
+    let first_state = mock_state(first.port);
+    let second_state = mock_state(second.port);
+    let first_addr = spawn_mock_adb(Arc::clone(&first_state));
+    // When IPv6 is available, the forwarded listener is also on ::1.
+    let second_listener = TcpListener::bind("[::1]:0")
+        .unwrap_or_else(|_| TcpListener::bind("127.0.0.1:0").unwrap());
+    let second_addr = spawn_mock_adb_at(second_listener, Arc::clone(&second_state));
+    let read_model = |remote: &mut RemoteClient| {
+        remote.exec_shell("getprop ro.product.model").map_err(|error| format!("{error:?}"))
+    };
+    let mut pool = RemoteSessionPool::default();
+
+    for (endpoint, selector, expected) in [
+        (&first_addr, Some(serial), "First endpoint"),
+        (&second_addr, Some(serial), "Second endpoint"),
+        (&first_addr, None, "First endpoint"),
+        (&second_addr, None, "Second endpoint"),
+    ] {
+        let (actual_serial, model) = pool.with_remote(endpoint, selector, read_model).unwrap();
+        assert_eq!(actual_serial, serial);
+        assert_eq!(model.trim(), expected);
+    }
+    assert_eq!(first_state.lock().unwrap().discovery_count, 1);
+    assert_eq!(second_state.lock().unwrap().discovery_count, 1);
+
+    let first_client = box_adb::AdbClient::new(&first_addr).unwrap();
+    pool.disconnect(&first_client, serial);
+    assert!(first_state.lock().unwrap().forwards.is_empty());
+    assert_eq!(second_state.lock().unwrap().forwards.len(), 1);
+    drop(pool);
+    assert!(second_state.lock().unwrap().forwards.is_empty());
 }
 
 #[test]

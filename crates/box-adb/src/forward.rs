@@ -1,7 +1,7 @@
 //! Port forward/reverse leases and ownership-safe allocation.
 
 use std::io::Read;
-use std::net::TcpListener;
+use std::net::{SocketAddr, TcpListener};
 
 use crate::client::AdbClient;
 use crate::error::AdbError;
@@ -27,6 +27,15 @@ pub struct ForwardLease {
     pub local: String,
     pub port: u16,
     pub owned: bool,
+}
+
+impl ForwardLease {
+    /// The forwarded TCP listener is on the ADB server's host.
+    pub fn addr(&self) -> SocketAddr {
+        let mut addr = self.adb.addr();
+        addr.set_port(self.port);
+        addr
+    }
 }
 
 impl Drop for ForwardLease {

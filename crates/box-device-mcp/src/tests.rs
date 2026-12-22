@@ -244,12 +244,15 @@ struct MockAdbState {
     forwards: Vec<(String, u16, String)>, // (serial, local_port, remote)
     discovery_count: usize,
     dev_ports: BTreeMap<String, u16>,
-    proxies_started: Vec<u16>,
 }
 
 fn spawn_mock_adb(state: Arc<Mutex<MockAdbState>>) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap().to_string();
+    spawn_mock_adb_at(TcpListener::bind("127.0.0.1:0").unwrap(), state)
+}
+
+fn spawn_mock_adb_at(listener: TcpListener, state: Arc<Mutex<MockAdbState>>) -> String {
+    let addr = listener.local_addr().unwrap();
+    let host = addr.ip();
     thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut sock) = stream else { break };
@@ -292,27 +295,31 @@ fn spawn_mock_adb(state: Arc<Mutex<MockAdbState>>) -> String {
                 } else if let Some(rest) = cmd.strip_prefix("host-serial:") {
                     if let Some((ser, sub)) = rest.split_once(":forward:") {
                         let (local, remote) = sub.split_once(';').unwrap();
-                        let lport: u16 = local.strip_prefix("tcp:").unwrap().parse().unwrap();
+                        assert_eq!(local, "norebind:tcp:0");
+                        let proxy = TcpListener::bind((host, 0)).unwrap();
+                        let port = proxy.local_addr().unwrap().port();
                         let mut g = st.lock().unwrap();
-                        let target_port = *g.dev_ports.get(ser).unwrap();
-                        g.forwards.retain(|(_, p, _)| *p != lport);
-                        g.forwards.push((ser.to_owned(), lport, remote.to_owned()));
-                        if !g.proxies_started.contains(&lport) {
-                            g.proxies_started.push(lport);
-                            if let Ok(proxy_l) = TcpListener::bind(("127.0.0.1", lport)) {
+                        let target_port = g.dev_ports[ser];
+                        g.forwards.push((ser.to_owned(), port, remote.to_owned()));
+                        drop(g);
+                        thread::spawn(move || {
+                            for inc in proxy.incoming() {
+                                let Ok(mut incoming) = inc else { break };
+                                let Ok(mut outgoing) = std::net::TcpStream::connect(("127.0.0.1", target_port)) else { continue };
+                                let mut incoming_write = incoming.try_clone().unwrap();
+                                let mut outgoing_read = outgoing.try_clone().unwrap();
                                 thread::spawn(move || {
-                                    for inc in proxy_l.incoming() {
-                                        let Ok(mut c_in) = inc else { break };
-                                        let Ok(mut c_out) = std::net::TcpStream::connect(("127.0.0.1", target_port)) else { continue };
-                                        let mut c_in2 = c_in.try_clone().unwrap();
-                                        let mut c_out2 = c_out.try_clone().unwrap();
-                                        thread::spawn(move || { let _ = io::copy(&mut c_in, &mut c_out); });
-                                        thread::spawn(move || { let _ = io::copy(&mut c_out2, &mut c_in2); });
-                                    }
+                                    let _ = io::copy(&mut incoming, &mut outgoing);
+                                    let _ = outgoing.shutdown(std::net::Shutdown::Write);
+                                });
+                                thread::spawn(move || {
+                                    let _ = io::copy(&mut outgoing_read, &mut incoming_write);
+                                    let _ = incoming_write.shutdown(std::net::Shutdown::Write);
                                 });
                             }
-                        }
-                        let _ = sock.write_all(b"OKAY");
+                        });
+                        sock.write_all(b"OKAY").unwrap();
+                        write_okay_payload(&mut sock, &port.to_string());
                     } else if let Some((ser, sub)) = rest.split_once(":killforward:") {
                         let lport: u16 = sub.strip_prefix("tcp:").unwrap().parse().unwrap();
                         let mut g = st.lock().unwrap();
@@ -323,7 +330,7 @@ fn spawn_mock_adb(state: Arc<Mutex<MockAdbState>>) -> String {
             });
         }
     });
-    addr
+    addr.to_string()
 }
 
 #[test]

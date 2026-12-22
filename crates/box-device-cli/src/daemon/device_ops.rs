@@ -6,6 +6,7 @@ use std::path::Path;
 use box_adb::{default_alias_path, load_aliases_checked};
 
 use crate::daemon::state::DaemonState;
+use crate::device_args::DeviceArgs;
 mod apps;
 mod capture;
 mod host;
@@ -18,63 +19,13 @@ pub(crate) fn run_device_in_daemon(
     args: &[String],
 ) -> Result<String, String> {
     let prog = "box-adb device";
-    let mut global_target: Option<String> = None;
-    let mut direct_usb = false;
-    let mut transport = box_adb::Transport::from_env()
+    let transport = box_adb::Transport::from_env()
         .map_err(|e| e.to_string())?
         .unwrap_or_default();
-    let mut rest_owned: Vec<String> = Vec::with_capacity(args.len());
-    let mut idx = 0usize;
-    while idx < args.len() {
-        let a = &args[idx];
-        let is_pass_subcmd = rest_owned
-            .first()
-            .is_some_and(|c| matches!(c.as_str(), "shell" | "type"));
-        if !is_pass_subcmd && rest_owned.is_empty() && a == "--direct-usb" {
-            direct_usb = true;
-            idx += 1;
-            continue;
-        }
-        if !is_pass_subcmd && a == "--transport" {
-            let val = args
-                .get(idx + 1)
-                .ok_or_else(|| format!("usage: {prog} --transport <native|legacy-cli|legacy-shim>"))?;
-            transport = box_adb::Transport::parse(val).map_err(|e| e.to_string())?;
-            idx += 2;
-            continue;
-        }
-        if !is_pass_subcmd && let Some(val) = a.strip_prefix("--transport=") {
-            transport = box_adb::Transport::parse(val).map_err(|e| e.to_string())?;
-            idx += 1;
-            continue;
-        }
-        if !is_pass_subcmd && (a == "-s" || a == "--serial") {
-            let val = args
-                .get(idx + 1)
-                .ok_or_else(|| format!("usage: {prog} -s <serial_or_alias> <command> ..."))?;
-            global_target = Some(val.clone());
-            idx += 2;
-            continue;
-        }
-        if !is_pass_subcmd
-            && let Some(val) = a.strip_prefix("--serial=").or_else(|| {
-                if rest_owned.is_empty() {
-                    a.strip_prefix("-s").filter(|v| !v.is_empty())
-                } else {
-                    None
-                }
-            })
-        {
-            global_target = Some(val.to_owned());
-            idx += 1;
-            continue;
-        }
-        rest_owned.push(a.clone());
-        idx += 1;
-    }
-
-    let args = &rest_owned;
-    let cmd = args.first().map(String::as_str).unwrap_or("help");
+    let parsed = DeviceArgs::parse(prog, args, transport)?;
+    let args = &parsed.argv;
+    let global_target = parsed.target_flags.last().copied();
+    let cmd = parsed.command();
     match cmd {
         "-V" | "--version" | "version" => {
             return Ok(format!("box-adb {}\n", env!("CARGO_PKG_VERSION")));
@@ -133,7 +84,7 @@ pub(crate) fn run_device_in_daemon(
         return Ok(out);
     }
 
-    if direct_usb && cmd == "devices" {
+    if parsed.direct_usb && cmd == "devices" {
         for d in box_adb::usb::list_usb_adb_devices().map_err(|e| e.to_string())? {
             let serial = d.serial.as_deref().unwrap_or("-");
             let alias = aliases
@@ -155,20 +106,20 @@ pub(crate) fn run_device_in_daemon(
 
     match cmd {
         "devices" | "tap" | "key" | "swipe" | "long-press" | "dump-ui" | "find-text" | "tap-text" => {
-            screen::run(state, cwd, args, global_target.as_deref(), &aliases, &mut out, transport)?
+            screen::run(state, cwd, args, global_target, &aliases, &mut out, parsed.transport)?
         }
         "screenshot" | "screencap" | "screen" | "clipboard" | "type" => {
-            capture::run(state, cwd, args, global_target.as_deref(), &aliases, &mut out)?
+            capture::run(state, cwd, args, global_target, &aliases, &mut out)?
         }
         "status" | "apps" | "shell" | "logcat" | "ls" | "pull" | "push" => {
-            host::run(state, cwd, args, global_target.as_deref(), &aliases, &mut out)?
+            host::run(state, cwd, args, global_target, &aliases, &mut out)?
         }
         "forwards" | "forward" | "reverses" | "reverse" => {
-            ports::run(state, cwd, args, global_target.as_deref(), &aliases, &mut out)?
+            ports::run(state, cwd, args, global_target, &aliases, &mut out)?
         }
         "launch" | "force-stop" | "stop" | "install" | "uninstall" | "pair" | "connect"
         | "disconnect" | "kill-forward" | "kill-reverse" | "upgrade-agent" => {
-            apps::run(state, cwd, args, global_target.as_deref(), &aliases, &mut out)?
+            apps::run(state, cwd, args, global_target, &aliases, &mut out)?
         }
         _ => {
             return Err(format!(

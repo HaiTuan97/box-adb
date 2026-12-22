@@ -27,7 +27,7 @@ pub(crate) fn call(name: &str, args: &Value) -> Result<Value, String> {
                 } else if let Ok(display_id) = operations::physical_display_id(&adb, &serial) {
                     let enabled = state == "on";
                     let mode = if enabled { box_proto::DisplayPowerMode::On } else { box_proto::DisplayPowerMode::Off };
-                    if with_agent_action(&serial, |remote| remote.set_display_power(mode))?.is_some() {
+                    if with_agent_action(&adb, &serial, |remote| remote.set_display_power(mode))?.is_some() {
                         operations::verify_physical_power(&adb, &serial, display_id, enabled)?;
                         "fast_socket"
                     } else {
@@ -69,7 +69,7 @@ pub(crate) fn call(name: &str, args: &Value) -> Result<Value, String> {
             if let Some(txt) = set_text {
                 let adb = AdbClient::connect_default().map_err(|e| e.to_string())?;
                 let serial = pick_serial(&adb, serial_opt)?;
-                with_agent_action(&serial, |r| r.set_clipboard(txt, paste))?
+                with_agent_action(&adb, &serial, |r| r.set_clipboard(txt, paste))?
                     .ok_or("Android agent unavailable for clipboard write")?;
                 if !want_get {
                     return Ok(json!({ "set": txt.chars().count(), "paste": paste, "transport": "fast_socket" }));
@@ -135,10 +135,8 @@ pub(crate) fn call(name: &str, args: &Value) -> Result<Value, String> {
             let out = client.disconnect_wireless(addr).map_err(|e| e.to_string())?;
             if let Ok(mut guard) = REMOTE_POOL.lock()
                 && let Some(pool) = guard.as_mut()
-                && let Some(old) = pool.sessions.remove(addr)
-                && old.owned_forward
             {
-                let _ = client.kill_forward(addr, &format!("tcp:{}", old.port));
+                pool.disconnect(&client, addr);
             }
             Ok(json!({ "addr": addr, "output": out.trim() }))
         }
