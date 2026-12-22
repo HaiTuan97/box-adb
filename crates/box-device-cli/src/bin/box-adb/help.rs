@@ -21,7 +21,8 @@ pub(crate) fn box_help() {
            box-adb --box-version    Show box-adb version\n\n\
          Drop-in ADB & alias features:\n  \
            box-adb -s <alias> <adb-cmd>      Auto-resolves saved device aliases before calling adb\n  \
-           box-adb -s <target> device|mirror Target a device before device/mirror subcommands\n\n\
+           box-adb -s <target> device|mirror Target a device before device/mirror subcommands\n  \
+           box-adb tcpip [port] | usb       Switch adbd to TCP (wireless) or USB mode natively\n\n\
          Environment:\n  \
            BOX_ADB_ADB_PATH         Override path to Platform Tools adb executable\n  \
            BOX_ADB_MIRROR_PATH      Override path to sibling box-mirror executable\n\n\
@@ -41,6 +42,8 @@ Env: BOX_ADB_RECORD=1|0|<path> overrides the saved state for one command.";
 
 pub(crate) const REPLAY_HELP: &str = "Usage: box-adb replay [file] [--exact|--semantic] [--dry-run] [--keep-going] [--from N] [--to N] [--delay MS] [--quiet] [--json]\n\
 Re-run recorded device action steps.\n\
+Mode switches use the recorded ADB server and device serial. Re-record older tcpip or usb steps missing either value.\n\
+UI wait/expect checks require a TCP ADB server. Guarded Unix socket steps fail before running.\n\
   --semantic     Re-resolve recorded tap/long-press targets by UI identity (default)\n\
   --exact        Reuse recorded coordinates verbatim\n\
   --dry-run      Print the steps without touching the device\n\

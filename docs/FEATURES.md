@@ -19,7 +19,7 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 
 | Area | ✅ | ⬜ | 🚫 |
 | :--- | ---: | ---: | ---: |
-| Device & connection | 6 | 4 | 0 |
+| Device & connection | 7 | 3 | 0 |
 | UI automation | 9 | 1 | 0 |
 | Recording & replay | 6 | 0 | 0 |
 | MCP / agent | 4 | 1 | 0 |
@@ -37,7 +37,7 @@ and the [scrcpy documentation / v5.1 release](https://github.com/Genymobile/scrc
 - [x] ✅ Wireless pairing / connect / disconnect
 - [x] ✅ Direct USB discovery without the ADB server
 - [x] ✅ Resident daemon + zero-fork shell integration (`init zsh|bash|powershell`)
-- [ ] ⬜ `tcpip` / `usb` toggle (switch a USB device to TCP and back)
+- [x] ✅ `tcpip` / `usb` toggle (switch a USB device to TCP and back)
 - [ ] ⬜ `mdns services` discovery
 - [ ] ⬜ `wait-for-*` states/transports
 - [ ] ⬜ `get-state` / `get-serialno` / `get-devpath`

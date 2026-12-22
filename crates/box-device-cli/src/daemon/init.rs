@@ -1,8 +1,28 @@
 //! Zero-fork shell hooks (`box-adb init zsh|bash|powershell`).
 
+const POSIX_MODE_ROUTE: &str = r#"
+_box_adb_is_mode_switch() {
+  local arg device=0 skip=0
+  for arg in "$@"; do
+    if (( skip )); then
+      skip=0
+      continue
+    fi
+    case "$arg" in
+      -s|--serial|--transport) skip=1 ;;
+      -s?*|--serial=*|--transport=*|--direct-usb) ;;
+      device) (( device )) && return 1; device=1 ;;
+      tcpip|usb) return "$((1 - device))" ;;
+      *) return 1 ;;
+    esac
+  done
+  return 1
+}
+"#;
+
 pub fn init_script(shell: &str) -> Result<String, String> {
     let info_unix = "~/.config/box-adb/daemon.info";
-    match shell {
+    let script = match shell {
         "zsh" => Ok(format!(
             r#"# box-adb zero-fork zsh integration — add `eval "$(box-adb init zsh)"` to ~/.zshrc
 zmodload zsh/net/tcp 2>/dev/null || true
@@ -44,7 +64,7 @@ box-adb() {{
   elif [[ "$1" == --serial=* && "$2" == "device" ]]; then
     fast=1
   fi
-  if (( ! fast )); then
+  if (( ! fast )) || _box_adb_is_mode_switch "$@"; then
     command box-adb "$@"
     return $?
   fi
@@ -115,7 +135,7 @@ box-adb() {
   elif [[ "$1" == --serial=* && "$2" == "device" ]]; then
     fast=1
   fi
-  if [[ "$fast" -eq 0 ]]; then
+  if [[ "$fast" -eq 0 ]] || _box_adb_is_mode_switch "$@"; then
     command box-adb "$@"
     return $?
   fi
@@ -187,6 +207,21 @@ function script:Connect-BoxAdbDaemon {
     }
 }
 
+function script:Test-BoxAdbModeSwitch {
+    param([string[]]$CommandArgs)
+    $device = $false
+    $skip = $false
+    foreach ($arg in $CommandArgs) {
+        if ($skip) { $skip = $false; continue }
+        if ($arg -cin @("-s", "--serial", "--transport")) { $skip = $true; continue }
+        if ($arg -ceq "--direct-usb" -or $arg -clike "-s?*" -or
+            $arg -clike "--serial=*" -or $arg -clike "--transport=*") { continue }
+        if ($arg -ceq "device" -and -not $device) { $device = $true; continue }
+        return ($device -and ($arg -cin @("tcpip", "usb")))
+    }
+    return $false
+}
+
 function global:box-adb {
     param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Args)
     $fast = $false
@@ -194,7 +229,7 @@ function global:box-adb {
     elseif ($Args.Length -ge 3 -and ($Args[0] -eq "-s" -or $Args[0] -eq "--serial") -and $Args[2] -eq "device") { $fast = $true }
     elseif ($Args.Length -ge 2 -and $Args[0].StartsWith("--serial=") -and $Args[1] -eq "device") { $fast = $true }
 
-    if (-not $fast -or -not (Connect-BoxAdbDaemon)) {
+    if (-not $fast -or (Test-BoxAdbModeSwitch -CommandArgs $Args) -or -not (Connect-BoxAdbDaemon)) {
         $exe = (Get-Command box-adb.exe -CommandType Application | Select-Object -First 1)
         & $exe @Args
         return
@@ -221,5 +256,10 @@ function global:box-adb {
         _ => Err(format!(
             "unsupported shell {shell:?}; expected one of: zsh, bash, powershell"
         )),
+    }?;
+    if matches!(shell, "zsh" | "bash") {
+        Ok(script + POSIX_MODE_ROUTE)
+    } else {
+        Ok(script)
     }
 }

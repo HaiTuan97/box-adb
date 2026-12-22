@@ -6,6 +6,7 @@ use std::net::TcpStream;
 
 mod mock_forward_apps;
 mod mock_sync_shell;
+mod mock_wireless_mode;
 
 fn read_adb_req(stream: &mut TcpStream) -> String {
     let mut hdr = [0u8; 4];

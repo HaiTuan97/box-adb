@@ -1,7 +1,7 @@
 //! Usage text and per-subcommand help.
 
 pub fn usage() -> &'static str {
-    "Usage: box-device-cli [-s|--serial <serial_or_alias>] [--direct-usb] [--transport <native|legacy-cli|legacy-shim>] <devices|alias|pair|connect|disconnect|status|apps|launch|force-stop|ls|pull|push|screenshot|screen|clipboard|tap|long-press|swipe|key|type|shell|logcat|install|uninstall|forward|forwards|kill-forward|reverse|reverses|kill-reverse|dump-ui|find-text|upgrade-agent>"
+    "Usage: box-device-cli [-s|--serial <serial_or_alias>] [--direct-usb] [--transport <native|legacy-cli|legacy-shim>] <devices|alias|pair|connect|disconnect|tcpip|usb|status|apps|launch|force-stop|ls|pull|push|screenshot|screen|clipboard|tap|long-press|swipe|key|type|shell|logcat|install|uninstall|forward|forwards|kill-forward|reverse|reverses|kill-reverse|dump-ui|find-text|upgrade-agent>"
 }
 
 pub(crate) fn subcommand_help(prog: &str, cmd: &str) -> Option<String> {
@@ -11,6 +11,8 @@ pub(crate) fn subcommand_help(prog: &str, cmd: &str) -> Option<String> {
         "pair" => format!("Usage: {prog} pair <ip:port> <code>\nPair with an Android 11+ device over Wireless Debugging."),
         "connect" => format!("Usage: {prog} connect <ip:port>\nConnect to a networked ADB device."),
         "disconnect" => format!("Usage: {prog} disconnect [ip:port]\nDisconnect from a networked ADB device (or all if omitted)."),
+        "tcpip" => format!("Usage: {prog} tcpip [port] [serial_or_alias]\nRestart adbd in TCP mode (default port 5555) for wireless ADB."),
+        "usb" => format!("Usage: {prog} usb [serial_or_alias]\nRestart adbd in USB mode."),
         "status" => format!("Usage: {prog} status [serial_or_alias]\nShow device model, Android version, and Wi-Fi IP."),
         "apps" => format!("Usage: {prog} apps [filter] [serial_or_alias]\nList installed third-party packages."),
         "launch" => format!("Usage: {prog} launch <package> [serial_or_alias]\nLaunch an app by package name."),

@@ -68,6 +68,7 @@ Bảng tra cứu nhanh để chuyển từ **`adb`** và **`scrcpy`** sang **`bo
 | Xem thông tin máy & IP Wi-Fi | `adb -s <ser> shell getprop ...` | — | `box-adb -s <target> device status` |
 | Ghép đôi Wi-Fi (Android 11+) | `adb pair <ip:port> <code>` | — | `box-adb device pair <ip:port> <code>` |
 | Kết nối / ngắt Wi-Fi | `adb connect <ip:port>` | `scrcpy --tcpip` | `box-adb device connect <ip:port>`<br>`box-adb device disconnect <ip:port>` |
+| Chuyển chế độ không dây | `adb tcpip [port]` / `adb usb` | `scrcpy --tcpip` | `box-adb tcpip [port]`<br>`box-adb usb` (chạy native khi có ADB server TCP đang hoạt động, dùng Platform Tools để khởi động ADB server cục bộ hoặc kết nối qua socket Unix) |
 | Xem build ID / nâng cấp agent | ❌ | ❌ | `box-adb agent-info`<br>`box-adb device upgrade-agent <target>` |
 
 ### B. Đọc UI & Điều khiển nhập liệu

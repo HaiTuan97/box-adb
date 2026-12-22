@@ -1,16 +1,19 @@
 //! Top-level CLI entry points, command dispatch and record replay.
 
+use std::cell::OnceCell;
+use std::collections::BTreeMap;
 use std::env;
 use std::path::Path;
 use std::process;
 use std::thread;
 use std::time::Duration;
 
-use box_adb::{AdbClient, default_alias_path, load_aliases_checked};
-use box_ui::UiNode;
+use box_adb::{AdbClient, Transport, default_alias_path, load_aliases_checked};
+use box_ui::{UiNode, dump_ui_via_adb};
 
 use crate::alias::save_aliases;
 use crate::commands;
+use crate::device_args::DeviceArgs;
 use crate::help::{subcommand_help, usage};
 use crate::record;
 use crate::target::pick_serial;
@@ -21,63 +24,40 @@ pub fn run(args: &[String]) -> Result<(), String> {
 }
 
 pub fn run_with_prog(prog: &str, args: &[String]) -> Result<(), String> {
-    record::with_recording(args, || run_with_prog_inner(prog, args))
+    record::with_recording(args, || {
+        run_with_prog_inner(prog, args, ServerContext::Live)
+    })
 }
 
-fn run_with_prog_inner(prog: &str, args: &[String]) -> Result<(), String> {
-    let mut global_target: Option<String> = None;
-    let mut direct_usb = false;
-    let mut transport = box_adb::Transport::from_env()
+enum ServerContext<'a> {
+    Live,
+    Replay(&'a record::ActionStep),
+}
+
+fn recorded_mode_target(
+    step: &record::ActionStep,
+) -> Result<crate::mode_switch::RecordedTarget<'_>, String> {
+    let server = step.adb_server.as_deref().ok_or(
+        "mode-switch recording has no ADB server endpoint; record the command again before replaying",
+    )?;
+    let serial = step.adb_serial.as_deref().ok_or(
+        "mode-switch recording has no ADB device serial; record the command again before replaying",
+    )?;
+    Ok(crate::mode_switch::RecordedTarget { server, serial })
+}
+
+fn run_with_prog_inner(
+    prog: &str,
+    args: &[String],
+    server: ServerContext<'_>,
+) -> Result<(), String> {
+    let transport = box_adb::Transport::from_env()
         .map_err(|e| e.to_string())?
         .unwrap_or_default();
-    let mut rest_owned: Vec<String> = Vec::with_capacity(args.len());
-    let mut idx = 0;
-    while idx < args.len() {
-        let a = &args[idx];
-        let is_pass_subcmd = rest_owned
-            .first()
-            .is_some_and(|c| matches!(c.as_str(), "shell" | "type"));
-        if !is_pass_subcmd && a == "--direct-usb" {
-            direct_usb = true;
-            idx += 1;
-            continue;
-        }
-        if !is_pass_subcmd && a == "--transport" {
-            let val = args
-                .get(idx + 1)
-                .ok_or_else(|| format!("usage: {prog} --transport <native|legacy-cli|legacy-shim>"))?;
-            transport = box_adb::Transport::parse(val).map_err(|e| e.to_string())?;
-            idx += 2;
-            continue;
-        }
-        if !is_pass_subcmd && let Some(val) = a.strip_prefix("--transport=") {
-            transport = box_adb::Transport::parse(val).map_err(|e| e.to_string())?;
-            idx += 1;
-            continue;
-        }
-        if !is_pass_subcmd && (a == "-s" || a == "--serial") {
-            let val = args
-                .get(idx + 1)
-                .ok_or_else(|| format!("usage: {prog} -s <serial_or_alias> <command> ..."))?;
-            global_target = Some(val.clone());
-            idx += 2;
-            continue;
-        }
-        if !is_pass_subcmd
-            && let Some(val) = a
-                .strip_prefix("--serial=")
-                .or_else(|| if rest_owned.is_empty() { a.strip_prefix("-s").filter(|v| !v.is_empty()) } else { None })
-        {
-            global_target = Some(val.to_owned());
-            idx += 1;
-            continue;
-        }
-        rest_owned.push(a.clone());
-        idx += 1;
-    }
-    let args = &rest_owned;
-
-    let cmd = args.first().map(String::as_str).unwrap_or("help");
+    let parsed = DeviceArgs::parse(prog, args, transport)?;
+    let args = &parsed.argv;
+    let global_target = parsed.target_flags.last().copied();
+    let cmd = parsed.command();
     match cmd {
         "-V" | "--version" | "version" => {
             let bin = prog.split_whitespace().next().unwrap_or(prog);
@@ -97,7 +77,23 @@ fn run_with_prog_inner(prog: &str, args: &[String]) -> Result<(), String> {
         println!("{help}");
         return Ok(());
     }
+    let recorded_step = match server {
+        ServerContext::Replay(step) => Some(step),
+        ServerContext::Live => None,
+    };
+    let recorded_server = recorded_step.and_then(|step| step.adb_server.as_deref());
     let alias_path = default_alias_path();
+    if parsed.is_mode_switch() {
+        let (aliases, recorded_target) = if let Some(step) = recorded_step {
+            (BTreeMap::new(), Some(recorded_mode_target(step)?))
+        } else {
+            (
+                load_aliases_checked(&alias_path).map_err(|e| e.to_string())?,
+                None,
+            )
+        };
+        return crate::mode_switch::run(prog, args, &parsed.target_flags, &aliases, recorded_target);
+    }
     let mut aliases = load_aliases_checked(&alias_path).map_err(|e| e.to_string())?;
 
     if cmd == "alias" {
@@ -129,7 +125,7 @@ fn run_with_prog_inner(prog: &str, args: &[String]) -> Result<(), String> {
         return Ok(());
     }
 
-    if direct_usb && cmd == "devices" {
+    if parsed.direct_usb && cmd == "devices" {
         for d in box_adb::usb::list_usb_adb_devices().map_err(|e| e.to_string())? {
             let serial = d.serial.as_deref().unwrap_or("-");
             let alias = aliases
@@ -149,22 +145,39 @@ fn run_with_prog_inner(prog: &str, args: &[String]) -> Result<(), String> {
         return Ok(());
     }
 
-    let client = AdbClient::connect_default().map_err(|e| e.to_string())?;
+    if cmd == "devices" {
+        let devices = match (parsed.transport, recorded_server) {
+            (Transport::Native, Some(socket)) => {
+                AdbClient::connect_socket(socket).and_then(|client| client.list_devices())
+            }
+            (transport, None) => transport.devices(),
+            (_, Some(_)) => {
+                return Err("device listing with a recorded ADB endpoint requires the native transport".to_owned());
+            }
+        }
+        .map_err(|error| error.to_string())?;
+        commands::print_devices(devices, &aliases);
+        return Ok(());
+    }
 
+    let client = match recorded_server {
+        Some(socket) => AdbClient::connect_socket(socket),
+        None => AdbClient::connect_default(),
+    }
+    .map_err(|e| e.to_string())?;
     match cmd {
-        "devices" | "pair" | "connect" | "status" | "apps" | "launch" | "ls" | "pull" => {
-            commands::run_device(&client, args, global_target.as_deref(), &aliases, prog, transport)?
+        "pair" | "connect" | "status" | "apps" | "launch" | "ls" | "pull" => {
+            commands::run_device(&client, args, global_target, &aliases, prog)?
         }
         "dump-ui" | "find-text" | "force-stop" | "stop" | "push" | "screenshot" | "screencap"
         | "tap" | "swipe" | "key" | "logcat" => {
-            commands::run_ui_input(&client, args, global_target.as_deref(), &aliases, prog)?
+            commands::run_ui_input(&client, args, global_target, &aliases, prog)?
         }
-        "forwards" | "forward" | "kill-forward" | "type" | "long-press" | "screen" | "clipboard" => {
-            commands::run_ports_text(&client, args, global_target.as_deref(), &aliases, prog)?
-        }
+        "forwards" | "forward" | "kill-forward" | "type" | "long-press" | "screen"
+        | "clipboard" => commands::run_ports_text(&client, args, global_target, &aliases, prog)?,
         "shell" | "upgrade-agent" | "disconnect" | "install" | "uninstall" | "reverses"
         | "reverse" | "kill-reverse" => {
-            commands::run_system_apps(&client, args, global_target.as_deref(), &aliases, prog)?
+            commands::run_system_apps(&client, args, global_target, &aliases, prog)?
         }
         _ => {
             return Err(format!(
@@ -188,15 +201,9 @@ pub fn replay_actions(
         ..Default::default()
     };
     let started = std::time::Instant::now();
-    let needs_ui = steps
-        .iter()
-        .any(|step| step.wait.is_some() || step.expect.is_some());
-    let client = if !options.dry_run && (options.semantic || needs_ui) {
-        AdbClient::connect_default().ok()
-    } else {
-        None
-    };
-    let aliases = load_aliases_checked(&default_alias_path()).unwrap_or_default();
+    let default_client = OnceCell::new();
+    let aliases = OnceCell::new();
+    let literal_aliases = BTreeMap::new();
     let last = options.to.unwrap_or(steps.len());
     for (offset, step) in steps.iter().enumerate() {
         let number = offset + 1;
@@ -204,15 +211,76 @@ pub fn replay_actions(
             summary.skipped += 1;
             continue;
         }
+        if options.dry_run {
+            println!("[{number}] {}{}", step.argv.join(" "), step.guards_label());
+            summary.executed += 1;
+            continue;
+        }
+        let validation = DeviceArgs::parse("box-adb device", &step.argv, Transport::default())
+            .and_then(|args| {
+                if args.is_mode_switch() {
+                    recorded_mode_target(step)?;
+                }
+                Ok(())
+            });
+        if let Err(error) = validation {
+            summary.executed += 1;
+            summary.failed += 1;
+            eprintln!("[{number}] failed: {error}");
+            if !options.keep_going {
+                summary.skipped += steps.len() - number;
+                break;
+            }
+            if options.delay_ms > 0 {
+                thread::sleep(Duration::from_millis(options.delay_ms));
+            }
+            continue;
+        }
+        let has_guard = step.wait.is_some() || step.expect.is_some();
+        let semantic = options.semantic && step.adb_serial.is_none() && step.target.is_some();
+        let needs_ui = has_guard || semantic;
+        let recorded_server = step.adb_server.as_deref();
+        let recorded_client = recorded_server
+            .filter(|_| needs_ui)
+            .map(AdbClient::connect_socket);
+        let client = if recorded_server.is_some() {
+            recorded_client
+                .as_ref()
+                .and_then(|client| client.as_ref().ok())
+        } else if needs_ui {
+            default_client
+                .get_or_init(AdbClient::connect_default)
+                .as_ref()
+                .ok()
+        } else {
+            None
+        };
         let mut argv = step.argv.clone();
-        if options.semantic
-            && !options.dry_run
+        let pick_ui_serial = |client: &AdbClient, argv: &[String]| match step.adb_serial.as_deref()
+        {
+            Some(serial) => pick_serial(client, Some(serial), &literal_aliases),
+            None => pick_serial(
+                client,
+                record::explicit_target(argv).as_deref(),
+                aliases.get_or_init(|| {
+                    load_aliases_checked(&default_alias_path()).unwrap_or_default()
+                }),
+            ),
+        };
+        let ui_nodes = |client: &AdbClient, serial: &str| {
+            if recorded_server.is_some() {
+                // A host-side agent port may belong to another server or device.
+                dump_ui_via_adb(client, serial).map_err(|e| e.to_string())
+            } else {
+                fast_or_adb_ui_nodes(client, serial, true)
+            }
+        };
+        if semantic
             && let Some(target) = &step.target
         {
-            let resolved = client.as_ref().and_then(|client| {
-                let serial =
-                    pick_serial(client, record::explicit_target(&argv).as_deref(), &aliases).ok()?;
-                let nodes = fast_or_adb_ui_nodes(client, &serial, true).ok()?;
+            let resolved = client.and_then(|client| {
+                let serial = pick_ui_serial(client, &argv).ok()?;
+                let nodes = ui_nodes(client, &serial).ok()?;
                 record::find_target(&nodes, target)
             });
             match resolved {
@@ -222,27 +290,36 @@ pub fn replay_actions(
                 _ => summary.semantic_fallbacks += 1,
             }
         }
-        if options.dry_run {
-            println!("[{number}] {}{}", argv.join(" "), step.guards_label());
-            summary.executed += 1;
-            continue;
-        }
         let mut guarded = step.clone();
         guarded.argv = argv;
+        if let Some(Ok(client)) = &recorded_client {
+            guarded.adb_server = Some(format!("tcp:{}", client.addr()));
+        }
         let serial_argv = guarded.argv.clone();
         let mut ui = || -> Result<Vec<UiNode>, String> {
             let client = client
-                .as_ref()
                 .ok_or_else(|| "no device connection available for wait/expect".to_owned())?;
-            let serial =
-                pick_serial(client, record::explicit_target(&serial_argv).as_deref(), &aliases)?;
-            fast_or_adb_ui_nodes(client, &serial, true)
+            let serial = pick_ui_serial(client, &serial_argv)?;
+            ui_nodes(client, &serial)
         };
         let mut exec = |argv: &[String]| {
-            record::without_recording(|| run_with_prog_inner("box-adb device", argv))
+            record::without_recording(|| {
+                run_with_prog_inner("box-adb device", argv, ServerContext::Replay(&guarded))
+            })
         };
         let mut sleep = |ms: u64| thread::sleep(Duration::from_millis(ms));
-        let result = record::run_step_guarded(&guarded, &mut ui, &mut exec, &mut sleep);
+        let result = if has_guard && client.is_none() {
+            let reason = match recorded_client {
+                Some(Err(error)) => error.to_string(),
+                _ => "no ADB UI connection available".to_owned(),
+            };
+            Err(record::StepFailure {
+                message: format!("cannot evaluate wait/expect before execution: {reason}"),
+                outcome: record::StepOutcome::default(),
+            })
+        } else {
+            record::run_step_guarded(&guarded, &mut ui, &mut exec, &mut sleep)
+        };
         summary.executed += 1;
         match result {
             Ok(outcome) => {

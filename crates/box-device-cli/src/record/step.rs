@@ -3,14 +3,20 @@
 use std::fs;
 use std::path::Path;
 
+use box_adb::Transport;
 use serde_json::Value;
 
+use crate::device_args::DeviceArgs;
 use crate::record::guard::{DEFAULT_POLL_MS, DEFAULT_SETTLE_MS, DEFAULT_TIMEOUT_MS, UiCondition};
 use crate::record::ui_target::UiTarget;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ActionStep {
     pub argv: Vec<String>,
+    /// ADB socket selected during recording, when available.
+    pub adb_server: Option<String>,
+    /// Physical ADB serial resolved during recording, when available.
+    pub adb_serial: Option<String>,
     pub target: Option<UiTarget>,
     pub ok: Option<bool>,
     pub ms: f64,
@@ -63,8 +69,30 @@ impl ActionStep {
         if timeout_ms == 0 {
             return Err("timeout_ms must be > 0".to_owned());
         }
+        let adb_server = match value.get("adb_server") {
+            None => None,
+            Some(Value::String(socket)) if !socket.trim().is_empty() => Some(socket.clone()),
+            Some(_) => return Err("adb_server must be a non-empty socket string".to_owned()),
+        };
+        let adb_serial = match value.get("adb_serial") {
+            None => None,
+            Some(Value::String(serial))
+                if !serial.is_empty()
+                    && !serial.chars().any(|c| c.is_whitespace() || c.is_control()) =>
+            {
+                Some(serial.clone())
+            }
+            Some(_) => return Err("adb_serial must be a valid non-empty ADB serial".to_owned()),
+        };
+        if adb_serial.is_some()
+            && !DeviceArgs::parse("box-adb device", &argv, Transport::default())?.is_mode_switch()
+        {
+            return Err("adb_serial is only supported for recorded tcpip and usb commands".to_owned());
+        }
         Ok(Self {
             argv,
+            adb_server,
+            adb_serial,
             target: value.get("target").and_then(UiTarget::from_json),
             ok: value.get("ok").and_then(Value::as_bool),
             ms: value.get("ms").and_then(Value::as_f64).unwrap_or(0.0),

@@ -19,7 +19,7 @@ và [tài liệu scrcpy / bản v5.1](https://github.com/Genymobile/scrcpy).
 
 | Nhóm | ✅ | ⬜ | 🚫 |
 | :--- | ---: | ---: | ---: |
-| Thiết bị & kết nối | 6 | 4 | 0 |
+| Thiết bị & kết nối | 7 | 3 | 0 |
 | Tự động hoá UI | 9 | 1 | 0 |
 | Ghi & phát lại | 6 | 0 | 0 |
 | MCP / agent | 4 | 1 | 0 |
@@ -37,7 +37,7 @@ và [tài liệu scrcpy / bản v5.1](https://github.com/Genymobile/scrcpy).
 - [x] ✅ Pair / connect / disconnect không dây
 - [x] ✅ Dò USB trực tiếp không cần ADB server
 - [x] ✅ Daemon thường trú + tích hợp shell zero-fork (`init zsh|bash|powershell`)
-- [ ] ⬜ `tcpip` / `usb` toggle (chuyển thiết bị USB sang TCP và ngược lại)
+- [x] ✅ `tcpip` / `usb` toggle (chuyển thiết bị USB sang TCP và ngược lại)
 - [ ] ⬜ `mdns services` discovery
 - [ ] ⬜ `wait-for-*` theo state/transport
 - [ ] ⬜ `get-state` / `get-serialno` / `get-devpath`

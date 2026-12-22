@@ -12,6 +12,7 @@ mod record_replay;
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
+use std::num::NonZeroU16;
 use std::path::Path;
 use std::process;
 
@@ -47,34 +48,39 @@ fn run() -> Result<(), String> {
     }
 
     // Allow leading adb global flags (`-s`, `--serial`, `--serial=`, `-s<val>`, `-H`, `-P`, `-L`)
-    // before `device` or `mirror`.
+    // before `device`, `mirror`, or a natively handled adb command (`tcpip`, `usb`).
     {
         let mut idx = 0usize;
-        let mut pre_target: Option<OsString> = None;
-        let mut server_host: Option<String> = None;
+        let mut pre_targets = Vec::new();
+        let mut server_host: Option<OsString> = None;
         let mut server_port_raw: Option<String> = None;
         let mut server_socket: Option<OsString> = None;
-        let mut matched_sub: Option<bool> = None; // Some(true) = device, Some(false) = mirror
+        let mut route: Option<String> = None;
         while idx < args.len() {
             let Some(cur) = args[idx].to_str() else {
                 break;
             };
+            if matches!(cur, "tcpip" | "usb") {
+                // Keep the command token: the device CLI dispatches it.
+                route = Some(cur.to_owned());
+                break;
+            }
             if matches!(cur, "device" | "mirror") && idx > 0 {
-                matched_sub = Some(cur == "device");
+                route = Some(cur.to_owned());
                 idx += 1;
                 break;
             }
             if matches!(cur, "-s" | "--serial") && idx + 1 < args.len() {
-                pre_target = Some(args[idx + 1].clone());
+                pre_targets.push(args[idx + 1].clone());
                 idx += 2;
             } else if let Some(val) = cur
                 .strip_prefix("--serial=")
                 .or_else(|| cur.strip_prefix("-s").filter(|v| !v.is_empty()))
             {
-                pre_target = Some(OsString::from(val));
+                pre_targets.push(OsString::from(val));
                 idx += 1;
             } else if cur == "-H" && idx + 1 < args.len() {
-                server_host = args[idx + 1].to_str().map(str::to_owned);
+                server_host = Some(args[idx + 1].clone());
                 idx += 2;
             } else if cur == "-P" && idx + 1 < args.len() {
                 server_port_raw = Some(args[idx + 1].to_string_lossy().into_owned());
@@ -86,34 +92,81 @@ fn run() -> Result<(), String> {
                 break;
             }
         }
-        if let Some(is_device) = matched_sub {
+        if let Some(sub) = route {
+            let top_level_mode_switch = matches!(sub.as_str(), "tcpip" | "usb");
+            if server_socket.is_some() && (server_host.is_some() || server_port_raw.is_some()) {
+                return Err("-L is incompatible with -H or -P".to_owned());
+            }
             if let Some(sock) = server_socket {
                 // SAFETY: single-threaded CLI entrypoint before spawning threads.
                 unsafe { env::set_var("ADB_SERVER_SOCKET", sock) };
             } else if server_host.is_some() || server_port_raw.is_some() {
-                let port: u16 = match server_port_raw.as_deref() {
-                    Some(raw) => raw
-                        .trim()
-                        .parse::<u16>()
-                        .map_err(|_| format!("invalid ADB server port: {raw}"))?,
-                    None => 5037,
+                let host = match server_host.as_deref() {
+                    Some(host) => Some(
+                        host.to_str()
+                            .ok_or_else(|| "invalid ADB server host: expected UTF-8".to_owned())?,
+                    ),
+                    None => (!top_level_mode_switch).then_some("127.0.0.1"),
                 };
-                let host = server_host.as_deref().unwrap_or("127.0.0.1");
+                let port = match server_port_raw.as_deref() {
+                    Some(raw) => Some(
+                        raw.trim()
+                            .parse::<NonZeroU16>()
+                            .map_err(|_| format!("invalid ADB server port: {raw}"))?
+                            .get(),
+                    ),
+                    None => (!top_level_mode_switch).then_some(5037),
+                };
+                // Top-level mode switches inherit the omitted component, as Platform
+                // Tools does. The device and mirror routes keep their existing defaults.
+                let mirror_socket = if sub == "mirror" {
+                    let host = host
+                        .map(str::trim)
+                        .filter(|host| !host.is_empty())
+                        .unwrap_or("127.0.0.1");
+                    let port = port.unwrap_or(5037);
+                    Some(if host.contains(':') && !host.starts_with('[') {
+                        format!("tcp:[{host}]:{port}")
+                    } else {
+                        format!("tcp:{host}:{port}")
+                    })
+                } else {
+                    None
+                };
                 // SAFETY: single-threaded CLI entrypoint before spawning threads.
-                unsafe { env::set_var("ADB_SERVER_SOCKET", format!("tcp:{host}:{port}")) };
+                unsafe {
+                    if let Some(socket) = mirror_socket {
+                        // Separately installed mirror versions use this socket handoff.
+                        env::set_var("ADB_SERVER_SOCKET", socket);
+                    } else {
+                        env::remove_var("ADB_SERVER_SOCKET");
+                    }
+                    if let Some(host) = host {
+                        env::set_var("ANDROID_ADB_SERVER_ADDRESS", host);
+                    }
+                    if let Some(port) = port {
+                        env::set_var("ANDROID_ADB_SERVER_PORT", port.to_string());
+                    }
+                }
             }
             let rest = args.split_off(idx);
-            let mut reordered = Vec::with_capacity(rest.len() + 2);
-            if let Some(target) = pre_target {
+            let mut reordered = Vec::with_capacity(rest.len() + pre_targets.len() * 2);
+            if sub == "mirror" && pre_targets.len() > 1 {
+                pre_targets.drain(..pre_targets.len() - 1);
+            }
+            for target in pre_targets {
                 reordered.push(OsString::from("-s"));
                 reordered.push(target);
             }
             reordered.extend(rest);
-            if is_device {
-                let dev_args = arguments(reordered)?;
-                return box_cli::run_with_prog("box-adb device", &dev_args);
+            match sub.as_str() {
+                "device" => {
+                    let dev_args = arguments(reordered)?;
+                    return box_cli::run_with_prog("box-adb device", &dev_args);
+                }
+                "mirror" => return mirror("box-adb mirror", reordered),
+                _ => return box_cli::run_with_prog("box-adb", &arguments(reordered)?),
             }
-            return mirror("box-adb mirror", reordered);
         }
     }
 

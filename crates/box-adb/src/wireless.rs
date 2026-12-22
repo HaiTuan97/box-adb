@@ -1,5 +1,6 @@
-//! Wireless ADB pairing and connect/disconnect.
+//! Wireless ADB pairing, connect/disconnect and adbd mode switching.
 
+use std::io::{self, Read};
 use std::time::Duration;
 
 use crate::client::AdbClient;
@@ -34,5 +35,37 @@ impl AdbClient {
         let mut stream = self.open_stream()?;
         Self::send_cmd(&mut stream, &format!("host:disconnect:{addr}"))?;
         read_len_string(&mut stream)
+    }
+
+    /// Restart adbd in TCP mode on `port` (`tcpip:<port>`), for wireless connections.
+    pub fn tcpip(&self, serial: &str, port: u16) -> Result<String, AdbError> {
+        if port == 0 {
+            return Err(AdbError::BadStatus("invalid TCP port 0".to_owned()));
+        }
+        self.restart_adbd(serial, &format!("tcpip:{port}"))
+    }
+
+    /// Restart adbd in USB mode (`usb:`).
+    pub fn usb(&self, serial: &str) -> Result<String, AdbError> {
+        self.restart_adbd(serial, "usb:")
+    }
+
+    /// Ask adbd to restart in another mode and collect the message it sends back.
+    fn restart_adbd(&self, serial: &str, service: &str) -> Result<String, AdbError> {
+        let mut stream = self.open_transport(serial)?;
+        Self::send_cmd(&mut stream, service)?;
+        let mut buf = Vec::new();
+        match stream.read_to_end(&mut buf) {
+            Ok(_) => {}
+            // adbd may keep the socket open while it restarts; keep what it sent.
+            Err(e)
+                if !buf.is_empty()
+                    && matches!(
+                        e.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                    ) => {}
+            Err(e) => return Err(AdbError::Io(e)),
+        }
+        Ok(String::from_utf8_lossy(&buf).trim().to_owned())
     }
 }

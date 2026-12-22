@@ -1,6 +1,118 @@
 use super::*;
 
 #[test]
+fn mirror_passes_the_selected_socket_to_an_external_executable() {
+    let dir = TempDir::new("server-flag-defaults");
+    let mirror = dir.0.join("box-mirror");
+    fs::write(
+        &mirror,
+        "#!/bin/sh\nprintf '%s|%s|%s\\n' \"$ANDROID_ADB_SERVER_ADDRESS\" \"$ANDROID_ADB_SERVER_PORT\" \"${ADB_SERVER_SOCKET-unset}\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&mirror, fs::Permissions::from_mode(0o755)).unwrap();
+
+    for (flags, expected) in [
+        (&["-P", "5038"][..], "127.0.0.1|5038|tcp:127.0.0.1:5038\n"),
+        (&["-H", "::1"][..], "::1|5037|tcp:[::1]:5037\n"),
+        (
+            &["-H", "remote.example", "-P", "5038"][..],
+            "remote.example|5038|tcp:remote.example:5038\n",
+        ),
+    ] {
+        let out = Command::new(BOX)
+            .env("BOX_ADB_MIRROR_PATH", &mirror)
+            .env("ANDROID_ADB_SERVER_ADDRESS", "inherited.example")
+            .env("ANDROID_ADB_SERVER_PORT", "5039")
+            .env("ADB_SERVER_SOCKET", "tcp:5040")
+            .args(flags)
+            .arg("mirror")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&out.stdout), expected, "{flags:?}");
+    }
+}
+
+#[test]
+fn bracketed_ipv6_server_host_reaches_the_selected_device_server() {
+    let Ok(listener) = TcpListener::bind("[::1]:0") else {
+        return;
+    };
+    let port = listener.local_addr().unwrap().port().to_string();
+    let worker = thread::spawn(move || {
+        let (mut stream, request) = accept_adb_request(&listener);
+        assert_eq!(request, "host:devices-l");
+        stream.write_all(b"OKAY000bSER\tdevice\n").unwrap();
+    });
+    let out = Command::new(BOX)
+        .args([
+            "-H",
+            "[::1]",
+            "-P",
+            &port,
+            "device",
+            "--transport",
+            "native",
+            "devices",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("SER"));
+    worker.join().unwrap();
+}
+
+#[test]
+fn legacy_device_listing_leaves_unix_socket_validation_to_platform_tools() {
+    let dir = TempDir::new("legacy-devices-socket");
+    let adb = dir.0.join("adb");
+    fs::write(
+        &adb,
+        r#"#!/bin/sh
+[ "$ADB_SERVER_SOCKET" = 'localfilesystem:/tmp/box-adb-legacy.sock' ] || exit 98
+[ "$*" = 'devices -l' ] || exit 99
+printf 'List of devices attached\nSER\tdevice\n'
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&adb, fs::Permissions::from_mode(0o755)).unwrap();
+    let out = Command::new(BOX)
+        .env("HOME", &dir.0)
+        .env("BOX_ADB_ADB_PATH", &adb)
+        .args([
+            "-L",
+            "localfilesystem:/tmp/box-adb-legacy.sock",
+            "device",
+            "--transport",
+            "legacy-cli",
+            "devices",
+        ])
+        .output()
+        .unwrap();
+    if out.status.success() {
+        assert!(String::from_utf8_lossy(&out.stdout).contains("SER"));
+    } else {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            std::env::var_os("BOX_TEST_REQUIRE_LEGACY_CLI").is_none(),
+            "{stderr}"
+        );
+        assert!(
+            stderr.contains("LegacyCli is not enabled in this build"),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
 fn pkg1_global_dash_h_p_l_before_device_honors_custom_adb_server_and_validates_port() {
     use std::io::Read;
     use std::net::TcpListener;
@@ -25,7 +137,14 @@ fn pkg1_global_dash_h_p_l_before_device_honors_custom_adb_server_and_validates_p
     // 1. -H + -P must override an inherited bogus ADB_SERVER_SOCKET.
     let out1 = Command::new(BOX)
         .env("ADB_SERVER_SOCKET", "tcp:127.0.0.1:1")
-        .args(["-H", "127.0.0.1", "-P", &port.to_string(), "device", "devices"])
+        .args([
+            "-H",
+            "127.0.0.1",
+            "-P",
+            &port.to_string(),
+            "device",
+            "devices",
+        ])
         .output()
         .unwrap();
     assert!(
@@ -149,6 +268,9 @@ fn pkg1_cli_forward_and_reverse_no_rebind_send_norebind_over_wire() {
     );
 
     let seen = srv.join().unwrap();
-    assert_eq!(seen[0], "host-serial:SER:forward:norebind:tcp:8080;tcp:8080");
+    assert_eq!(
+        seen[0],
+        "host-serial:SER:forward:norebind:tcp:8080;tcp:8080"
+    );
     assert_eq!(seen[1], "reverse:forward:norebind:tcp:9090;tcp:9090");
 }

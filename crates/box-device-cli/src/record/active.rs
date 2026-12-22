@@ -16,6 +16,7 @@ use crate::record::ui_target::UiTarget;
 struct Active {
     path: PathBuf,
     target: Option<UiTarget>,
+    adb_target: Option<(String, String)>,
 }
 
 thread_local! {
@@ -31,6 +32,15 @@ pub fn note_target(target: UiTarget) {
     ACTIVE.with(|slot| {
         if let Some(active) = slot.borrow_mut().as_mut() {
             active.target = Some(target);
+        }
+    });
+}
+
+/// Attach the endpoint and resolved physical serial of a mode switch.
+pub(crate) fn note_adb_target(socket: String, serial: &str) {
+    ACTIVE.with(|slot| {
+        if let Some(active) = slot.borrow_mut().as_mut() {
+            active.adb_target = Some((socket, serial.to_owned()));
         }
     });
 }
@@ -51,6 +61,7 @@ pub fn with_recording<T, E: Display>(
         *slot.borrow_mut() = Some(Active {
             path,
             target: None,
+            adb_target: None,
         })
     });
     let started = Instant::now();
@@ -88,6 +99,10 @@ impl Active {
         });
         if let Some(target) = self.target.take() {
             object["target"] = target.to_json();
+        }
+        if let Some((socket, serial)) = self.adb_target.take() {
+            object["adb_server"] = Value::String(socket);
+            object["adb_serial"] = Value::String(serial);
         }
         match status {
             Ok(()) => object["ok"] = Value::Bool(true),
