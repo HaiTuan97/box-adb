@@ -135,7 +135,17 @@ pub(crate) fn parse_server_socket(sock: &str) -> Result<String, AdbError> {
             "unsupported ADB_SERVER_SOCKET {sock:?}: the native client only supports tcp:<host>:<port>"
         ))
     })?;
+    if addr.is_empty() {
+        return Err(AdbError::Config(format!(
+            "invalid ADB_SERVER_SOCKET {sock:?}: missing host and port"
+        )));
+    }
     if let Some(port) = addr.strip_prefix(':') {
+        if port.is_empty() {
+            return Err(AdbError::Config(format!(
+                "invalid ADB_SERVER_SOCKET {sock:?}: missing port"
+            )));
+        }
         return Ok(format!("127.0.0.1:{port}"));
     }
     if !addr.is_empty() && addr.chars().all(|c| c.is_ascii_digit()) {

@@ -592,3 +592,133 @@ fn tcpip_supports_port_only_socket_specifications() {
         srv.join().unwrap();
     }
 }
+
+#[test]
+fn dash_l_wins_over_dash_p_for_device_commands() {
+    let dir = TempDir::new("device-socket-precedence");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let srv = thread::spawn(move || {
+        let (mut s, req) = accept_adb_request(&listener);
+        assert_eq!(req, "host:devices-l");
+        let body = "SER\tdevice\n";
+        s.write_all(format!("OKAY{:04x}{body}", body.len()).as_bytes())
+            .unwrap();
+    });
+
+    let out = Command::new(BOX)
+        .env("HOME", &dir.0)
+        .args([
+            "-L",
+            &format!("tcp:{port}"),
+            "-P",
+            "5999",
+            "device",
+            "devices",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "-L should take precedence: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("SER"));
+    srv.join().unwrap();
+}
+
+#[test]
+fn ipv6_loopback_mode_switch_refuses_local_start() {
+    let dir = TempDir::new("mode-switch-ipv6");
+    let marker = dir.0.join("adb-called");
+    let fake_adb = dir.0.join("adb");
+    fs::write(
+        &fake_adb,
+        format!("#!/bin/sh\ntouch '{}'\nexit 99\n", marker.display()),
+    )
+    .unwrap();
+    fs::set_permissions(&fake_adb, fs::Permissions::from_mode(0o755)).unwrap();
+    let port = {
+        let probe = TcpListener::bind("[::1]:0").unwrap();
+        probe.local_addr().unwrap().port()
+    };
+
+    let out = Command::new(BOX)
+        .env("HOME", &dir.0)
+        .env("BOX_ADB_ADB_PATH", &fake_adb)
+        .env_remove("ADB_SERVER_SOCKET")
+        .env_remove("ANDROID_ADB_SERVER_ADDRESS")
+        .env_remove("ANDROID_ADB_SERVER_PORT")
+        .args(["-H", "::1", "-P", &port.to_string(), "usb"])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(stderr.contains("cannot auto-start"), "{stderr}");
+    assert!(!marker.exists(), "Platform Tools adb must not be started");
+}
+
+#[test]
+fn mode_switch_auto_starts_with_env_port_only() {
+    let dir = TempDir::new("mode-switch-env-port");
+    let marker = dir.0.join("server-started");
+    let port = {
+        let probe = TcpListener::bind("127.0.0.1:0").unwrap();
+        probe.local_addr().unwrap().port()
+    };
+
+    let fake_adb = dir.0.join("adb");
+    fs::write(
+        &fake_adb,
+        r#"#!/bin/sh
+[ "$#" -eq 3 ] && [ "$1" = -P ] && [ "$2" = "$BOX_TEST_PORT" ] && [ "$3" = start-server ] || exit 99
+[ -z "${ADB_SERVER_SOCKET+x}${ANDROID_ADB_SERVER_ADDRESS+x}${ANDROID_ADB_SERVER_PORT+x}" ] || exit 98
+: > "$BOX_TEST_START_MARKER"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&fake_adb, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let server = thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while !marker.exists() {
+            assert!(
+                Instant::now() < deadline,
+                "adb start-server was not invoked"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+        let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
+        let (mut stream, request) = accept_adb_request(&listener);
+        assert_eq!(request, "host:devices-l");
+        let devices = "SER\tdevice\n";
+        write!(stream, "OKAY{:04x}{devices}", devices.len()).unwrap();
+        drop(stream);
+
+        let (mut stream, request) = accept_adb_request(&listener);
+        assert_eq!(request, "host:transport:SER");
+        stream.write_all(b"OKAY").unwrap();
+        assert_eq!(read_adb_request(&mut stream).as_deref(), Some("usb:"));
+        stream.write_all(b"OKAYrestarting in USB mode\n").unwrap();
+    });
+
+    let out = Command::new(BOX)
+        .env("HOME", &dir.0)
+        .env("BOX_ADB_ADB_PATH", &fake_adb)
+        .env("BOX_TEST_START_MARKER", dir.0.join("server-started"))
+        .env("BOX_TEST_PORT", port.to_string())
+        .env("ANDROID_ADB_SERVER_PORT", port.to_string())
+        .env_remove("ADB_SERVER_SOCKET")
+        .env_remove("ANDROID_ADB_SERVER_ADDRESS")
+        .env_remove("ANDROID_SERIAL")
+        .args(["usb"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "box-adb usb should auto-start the server from the env port: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("restarting in USB mode"));
+    server.join().unwrap();
+}
