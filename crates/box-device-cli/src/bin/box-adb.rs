@@ -119,9 +119,28 @@ fn run() -> Result<(), String> {
                 };
                 // Top-level mode switches inherit the omitted component, as Platform
                 // Tools does. The device and mirror routes keep their existing defaults.
+                let mirror_socket = if sub == "mirror" {
+                    let host = host
+                        .map(str::trim)
+                        .filter(|host| !host.is_empty())
+                        .unwrap_or("127.0.0.1");
+                    let port = port.unwrap_or(5037);
+                    Some(if host.contains(':') && !host.starts_with('[') {
+                        format!("tcp:[{host}]:{port}")
+                    } else {
+                        format!("tcp:{host}:{port}")
+                    })
+                } else {
+                    None
+                };
                 // SAFETY: single-threaded CLI entrypoint before spawning threads.
                 unsafe {
-                    env::remove_var("ADB_SERVER_SOCKET");
+                    if let Some(socket) = mirror_socket {
+                        // Separately installed mirror versions use this socket handoff.
+                        env::set_var("ADB_SERVER_SOCKET", socket);
+                    } else {
+                        env::remove_var("ADB_SERVER_SOCKET");
+                    }
                     if let Some(host) = host {
                         env::set_var("ANDROID_ADB_SERVER_ADDRESS", host);
                     }

@@ -73,9 +73,13 @@ fn replay_uses_the_recorded_tcp_endpoint_even_if_the_current_server_differs() {
         let step = read_record(&recording);
         assert_eq!(step["adb_server"], socket);
         assert_eq!(step["adb_serial"], "SER");
-        // Both the original alias and a new alias named like the physical serial
-        // now point elsewhere. Neither they nor ANDROID_SERIAL may override it.
-        fs::write(&aliases, "original=OTHER\nSER=OTHER\n").unwrap();
+        // Remapped or duplicate aliases must not affect the recorded serial.
+        let changed_aliases = if via_socket_flag {
+            "original=OTHER\nSER=OTHER\n"
+        } else {
+            "original=OTHER\noriginal=THIRD\n"
+        };
+        fs::write(&aliases, changed_aliases).unwrap();
 
         let server = mock_usb_switch(listener.try_clone().unwrap());
         let out = command(&dir)

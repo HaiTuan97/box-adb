@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn single_server_flag_resets_the_other_endpoint_component() {
+fn mirror_passes_the_selected_socket_to_an_external_executable() {
     let dir = TempDir::new("server-flag-defaults");
     let mirror = dir.0.join("box-mirror");
     fs::write(
@@ -11,16 +11,21 @@ fn single_server_flag_resets_the_other_endpoint_component() {
     .unwrap();
     fs::set_permissions(&mirror, fs::Permissions::from_mode(0o755)).unwrap();
 
-    for (flag, value, expected) in [
-        ("-P", "5038", "127.0.0.1|5038|unset\n"),
-        ("-H", "::1", "::1|5037|unset\n"),
+    for (flags, expected) in [
+        (&["-P", "5038"][..], "127.0.0.1|5038|tcp:127.0.0.1:5038\n"),
+        (&["-H", "::1"][..], "::1|5037|tcp:[::1]:5037\n"),
+        (
+            &["-H", "remote.example", "-P", "5038"][..],
+            "remote.example|5038|tcp:remote.example:5038\n",
+        ),
     ] {
         let out = Command::new(BOX)
             .env("BOX_ADB_MIRROR_PATH", &mirror)
             .env("ANDROID_ADB_SERVER_ADDRESS", "inherited.example")
             .env("ANDROID_ADB_SERVER_PORT", "5039")
             .env("ADB_SERVER_SOCKET", "tcp:5040")
-            .args([flag, value, "mirror"])
+            .args(flags)
+            .arg("mirror")
             .output()
             .unwrap();
         assert!(
@@ -28,7 +33,7 @@ fn single_server_flag_resets_the_other_endpoint_component() {
             "{}",
             String::from_utf8_lossy(&out.stderr)
         );
-        assert_eq!(String::from_utf8_lossy(&out.stdout), expected, "{flag}");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), expected, "{flags:?}");
     }
 }
 
@@ -57,7 +62,14 @@ fn pkg1_global_dash_h_p_l_before_device_honors_custom_adb_server_and_validates_p
     // 1. -H + -P must override an inherited bogus ADB_SERVER_SOCKET.
     let out1 = Command::new(BOX)
         .env("ADB_SERVER_SOCKET", "tcp:127.0.0.1:1")
-        .args(["-H", "127.0.0.1", "-P", &port.to_string(), "device", "devices"])
+        .args([
+            "-H",
+            "127.0.0.1",
+            "-P",
+            &port.to_string(),
+            "device",
+            "devices",
+        ])
         .output()
         .unwrap();
     assert!(
@@ -181,6 +193,9 @@ fn pkg1_cli_forward_and_reverse_no_rebind_send_norebind_over_wire() {
     );
 
     let seen = srv.join().unwrap();
-    assert_eq!(seen[0], "host-serial:SER:forward:norebind:tcp:8080;tcp:8080");
+    assert_eq!(
+        seen[0],
+        "host-serial:SER:forward:norebind:tcp:8080;tcp:8080"
+    );
     assert_eq!(seen[1], "reverse:forward:norebind:tcp:9090;tcp:9090");
 }

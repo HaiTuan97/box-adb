@@ -64,7 +64,32 @@ fn run_with_prog_inner(
         println!("{help}");
         return Ok(());
     }
+    let recorded_step = match server {
+        ServerContext::Replay(step) => Some(step),
+        ServerContext::Live => None,
+    };
+    let recorded_server = recorded_step.and_then(|step| step.adb_server.as_deref());
     let alias_path = default_alias_path();
+    if parsed.is_mode_switch() {
+        let (aliases, recorded_target) = if let Some(step) = recorded_step {
+            let server = recorded_server.ok_or(
+                "mode-switch recording has no ADB server endpoint; record the command again before replaying",
+            )?;
+            let serial = step.adb_serial.as_deref().ok_or(
+                "mode-switch recording has no ADB device serial; record the command again before replaying",
+            )?;
+            (
+                BTreeMap::new(),
+                Some(crate::mode_switch::RecordedTarget { server, serial }),
+            )
+        } else {
+            (
+                load_aliases_checked(&alias_path).map_err(|e| e.to_string())?,
+                None,
+            )
+        };
+        return crate::mode_switch::run(prog, args, &parsed.target_flags, &aliases, recorded_target);
+    }
     let mut aliases = load_aliases_checked(&alias_path).map_err(|e| e.to_string())?;
 
     if cmd == "alias" {
@@ -114,27 +139,6 @@ fn run_with_prog_inner(
             );
         }
         return Ok(());
-    }
-
-    let recorded_step = match server {
-        ServerContext::Replay(step) => Some(step),
-        ServerContext::Live => None,
-    };
-    let recorded_server = recorded_step.and_then(|step| step.adb_server.as_deref());
-    if parsed.is_mode_switch() {
-        let recorded_target = match recorded_step {
-            None => None,
-            Some(step) => {
-                let server = recorded_server.ok_or(
-                    "mode-switch recording has no ADB server endpoint; record the command again before replaying",
-                )?;
-                let serial = step.adb_serial.as_deref().ok_or(
-                    "mode-switch recording has no ADB device serial; record the command again before replaying",
-                )?;
-                Some(crate::mode_switch::RecordedTarget { server, serial })
-            }
-        };
-        return crate::mode_switch::run(prog, args, &parsed.target_flags, &aliases, recorded_target);
     }
 
     let client = match recorded_server {
@@ -192,7 +196,14 @@ pub fn replay_actions(
     } else {
         None
     };
-    let aliases = load_aliases_checked(&default_alias_path()).unwrap_or_default();
+    let aliases = if steps
+        .iter()
+        .any(|step| step.adb_serial.is_none() && needs_ui(step))
+    {
+        load_aliases_checked(&default_alias_path()).unwrap_or_default()
+    } else {
+        BTreeMap::new()
+    };
     let literal_aliases = BTreeMap::new();
     let last = options.to.unwrap_or(steps.len());
     for (offset, step) in steps.iter().enumerate() {
