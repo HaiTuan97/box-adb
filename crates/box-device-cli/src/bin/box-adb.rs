@@ -94,7 +94,10 @@ fn run() -> Result<(), String> {
         }
         if let Some(sub) = route {
             let top_level_mode_switch = matches!(sub.as_str(), "tcpip" | "usb");
-            if server_socket.is_some() && (server_host.is_some() || server_port_raw.is_some()) {
+            if top_level_mode_switch
+                && server_socket.is_some()
+                && (server_host.is_some() || server_port_raw.is_some())
+            {
                 return Err("-L is incompatible with -H or -P".to_owned());
             }
             if let Some(sock) = server_socket {

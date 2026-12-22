@@ -96,4 +96,6 @@ fn server_socket_parser_accepts_port_only_and_rejects_paths() {
         "localhost:5038"
     );
     assert!(parse_server_socket("/tmp/adb.sock").is_err());
+    assert!(parse_server_socket("tcp:").is_err());
+    assert!(parse_server_socket("tcp::").is_err());
 }
