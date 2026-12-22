@@ -1,5 +1,6 @@
 //! Top-level CLI entry points, command dispatch and record replay.
 
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::env;
 use std::path::Path;
@@ -8,7 +9,7 @@ use std::thread;
 use std::time::Duration;
 
 use box_adb::{AdbClient, Transport, default_alias_path, load_aliases_checked};
-use box_ui::UiNode;
+use box_ui::{UiNode, dump_ui_via_adb};
 
 use crate::alias::save_aliases;
 use crate::commands;
@@ -31,6 +32,18 @@ pub fn run_with_prog(prog: &str, args: &[String]) -> Result<(), String> {
 enum ServerContext<'a> {
     Live,
     Replay(&'a record::ActionStep),
+}
+
+fn recorded_mode_target(
+    step: &record::ActionStep,
+) -> Result<crate::mode_switch::RecordedTarget<'_>, String> {
+    let server = step.adb_server.as_deref().ok_or(
+        "mode-switch recording has no ADB server endpoint; record the command again before replaying",
+    )?;
+    let serial = step.adb_serial.as_deref().ok_or(
+        "mode-switch recording has no ADB device serial; record the command again before replaying",
+    )?;
+    Ok(crate::mode_switch::RecordedTarget { server, serial })
 }
 
 fn run_with_prog_inner(
@@ -72,16 +85,7 @@ fn run_with_prog_inner(
     let alias_path = default_alias_path();
     if parsed.is_mode_switch() {
         let (aliases, recorded_target) = if let Some(step) = recorded_step {
-            let server = recorded_server.ok_or(
-                "mode-switch recording has no ADB server endpoint; record the command again before replaying",
-            )?;
-            let serial = step.adb_serial.as_deref().ok_or(
-                "mode-switch recording has no ADB device serial; record the command again before replaying",
-            )?;
-            (
-                BTreeMap::new(),
-                Some(crate::mode_switch::RecordedTarget { server, serial }),
-            )
+            (BTreeMap::new(), Some(recorded_mode_target(step)?))
         } else {
             (
                 load_aliases_checked(&alias_path).map_err(|e| e.to_string())?,
@@ -197,28 +201,8 @@ pub fn replay_actions(
         ..Default::default()
     };
     let started = std::time::Instant::now();
-    let needs_ui = |step: &record::ActionStep| {
-        !options.dry_run
-            && (step.wait.is_some()
-                || step.expect.is_some()
-                || (options.semantic && step.target.is_some()))
-    };
-    let default_client = if steps
-        .iter()
-        .any(|step| step.adb_server.is_none() && needs_ui(step))
-    {
-        AdbClient::connect_default().ok()
-    } else {
-        None
-    };
-    let aliases = if steps
-        .iter()
-        .any(|step| step.adb_serial.is_none() && needs_ui(step))
-    {
-        load_aliases_checked(&default_alias_path()).unwrap_or_default()
-    } else {
-        BTreeMap::new()
-    };
+    let default_client = OnceCell::new();
+    let aliases = OnceCell::new();
     let literal_aliases = BTreeMap::new();
     let last = options.to.unwrap_or(steps.len());
     for (offset, step) in steps.iter().enumerate() {
@@ -227,31 +211,76 @@ pub fn replay_actions(
             summary.skipped += 1;
             continue;
         }
+        if options.dry_run {
+            println!("[{number}] {}{}", step.argv.join(" "), step.guards_label());
+            summary.executed += 1;
+            continue;
+        }
+        let validation = DeviceArgs::parse("box-adb device", &step.argv, Transport::default())
+            .and_then(|args| {
+                if args.is_mode_switch() {
+                    recorded_mode_target(step)?;
+                }
+                Ok(())
+            });
+        if let Err(error) = validation {
+            summary.executed += 1;
+            summary.failed += 1;
+            eprintln!("[{number}] failed: {error}");
+            if !options.keep_going {
+                summary.skipped += steps.len() - number;
+                break;
+            }
+            if options.delay_ms > 0 {
+                thread::sleep(Duration::from_millis(options.delay_ms));
+            }
+            continue;
+        }
+        let has_guard = step.wait.is_some() || step.expect.is_some();
+        let semantic = options.semantic && step.adb_serial.is_none() && step.target.is_some();
+        let needs_ui = has_guard || semantic;
         let recorded_server = step.adb_server.as_deref();
         let recorded_client = recorded_server
-            .filter(|_| needs_ui(step))
+            .filter(|_| needs_ui)
             .map(AdbClient::connect_socket);
         let client = if recorded_server.is_some() {
             recorded_client
                 .as_ref()
                 .and_then(|client| client.as_ref().ok())
+        } else if needs_ui {
+            default_client
+                .get_or_init(AdbClient::connect_default)
+                .as_ref()
+                .ok()
         } else {
-            default_client.as_ref()
+            None
         };
         let mut argv = step.argv.clone();
         let pick_ui_serial = |client: &AdbClient, argv: &[String]| match step.adb_serial.as_deref()
         {
             Some(serial) => pick_serial(client, Some(serial), &literal_aliases),
-            None => pick_serial(client, record::explicit_target(argv).as_deref(), &aliases),
+            None => pick_serial(
+                client,
+                record::explicit_target(argv).as_deref(),
+                aliases.get_or_init(|| {
+                    load_aliases_checked(&default_alias_path()).unwrap_or_default()
+                }),
+            ),
         };
-        if options.semantic
-            && step.adb_serial.is_none()
-            && !options.dry_run
+        let ui_nodes = |client: &AdbClient, serial: &str| {
+            if recorded_server.is_some() {
+                // A host-side agent port may belong to another server or device.
+                dump_ui_via_adb(client, serial).map_err(|e| e.to_string())
+            } else {
+                fast_or_adb_ui_nodes(client, serial, true)
+            }
+        };
+        if semantic
             && let Some(target) = &step.target
         {
             let resolved = client.and_then(|client| {
                 let serial = pick_ui_serial(client, &argv).ok()?;
-                let nodes = fast_or_adb_ui_nodes(client, &serial, true).ok()?;
+                let nodes = ui_nodes(client, &serial).ok()?;
                 record::find_target(&nodes, target)
             });
             match resolved {
@@ -261,27 +290,25 @@ pub fn replay_actions(
                 _ => summary.semantic_fallbacks += 1,
             }
         }
-        if options.dry_run {
-            println!("[{number}] {}{}", argv.join(" "), step.guards_label());
-            summary.executed += 1;
-            continue;
-        }
         let mut guarded = step.clone();
         guarded.argv = argv;
+        if let Some(Ok(client)) = &recorded_client {
+            guarded.adb_server = Some(format!("tcp:{}", client.addr()));
+        }
         let serial_argv = guarded.argv.clone();
         let mut ui = || -> Result<Vec<UiNode>, String> {
             let client = client
                 .ok_or_else(|| "no device connection available for wait/expect".to_owned())?;
             let serial = pick_ui_serial(client, &serial_argv)?;
-            fast_or_adb_ui_nodes(client, &serial, true)
+            ui_nodes(client, &serial)
         };
         let mut exec = |argv: &[String]| {
             record::without_recording(|| {
-                run_with_prog_inner("box-adb device", argv, ServerContext::Replay(step))
+                run_with_prog_inner("box-adb device", argv, ServerContext::Replay(&guarded))
             })
         };
         let mut sleep = |ms: u64| thread::sleep(Duration::from_millis(ms));
-        let result = if (step.wait.is_some() || step.expect.is_some()) && client.is_none() {
+        let result = if has_guard && client.is_none() {
             let reason = match recorded_client {
                 Some(Err(error)) => error.to_string(),
                 _ => "no ADB UI connection available".to_owned(),

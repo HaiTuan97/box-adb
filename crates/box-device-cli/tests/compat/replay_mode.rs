@@ -204,7 +204,11 @@ fn legacy_mode_switch_missing_the_endpoint_or_serial_is_not_sent() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let endpoint = format!("tcp:{}", listener.local_addr().unwrap());
-    let mut step = json!({"argv": ["-s", "SER", "usb"], "ok": true});
+    let mut step = json!({
+        "argv": ["-s", "SER", "usb"],
+        "ok": true,
+        "wait": {"ui": {"text_contains": "ready"}}
+    });
     for missing in ["ADB server endpoint", "ADB device serial"] {
         fs::write(&recording, step.to_string()).unwrap();
         let out = command(&dir)
@@ -221,6 +225,67 @@ fn legacy_mode_switch_missing_the_endpoint_or_serial_is_not_sent() {
         );
         step["adb_server"] = json!(endpoint);
     }
+}
+
+#[test]
+fn pinned_wait_checks_ui_through_the_recorded_adb_transport() {
+    let dir = TempDir::new("replay-pinned-direct-ui");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let recording = dir.0.join("guarded.jsonl");
+    let step = json!({
+        "argv": ["usb"],
+        "adb_server": format!("tcp:{}", listener.local_addr().unwrap()),
+        "adb_serial": "SER",
+        "wait": {"ui": {"text_contains": "ready"}}
+    });
+    fs::write(&recording, step.to_string()).unwrap();
+    let worker = thread::spawn(move || {
+        for expected in ["list", "dump", "cleanup", "list", "usb"] {
+            let (mut stream, request) = accept_adb_request(&listener);
+            if expected == "list" {
+                assert_eq!(request, "host:devices-l");
+                stream.write_all(b"OKAY000bSER\tdevice\n").unwrap();
+                continue;
+            }
+            assert_eq!(request, "host:transport:SER");
+            stream.write_all(b"OKAY").unwrap();
+            let service = read_adb_request(&mut stream).unwrap();
+            match expected {
+                "dump" => {
+                    assert!(
+                        service.starts_with("shell,v2,raw:uiautomator dump "),
+                        "{service}"
+                    );
+                    let xml =
+                        b"<hierarchy><node text=\"ready\" bounds=\"[0,0][10,10]\" /></hierarchy>";
+                    stream.write_all(b"OKAY\x01").unwrap();
+                    stream.write_all(&(xml.len() as u32).to_le_bytes()).unwrap();
+                    stream.write_all(xml).unwrap();
+                    stream.write_all(b"\x03\x01\x00\x00\x00\x00").unwrap();
+                }
+                "cleanup" => {
+                    assert!(service.starts_with("shell,v2,raw:rm -f "), "{service}");
+                    stream.write_all(b"OKAY\x03\x01\x00\x00\x00\x00").unwrap();
+                }
+                "usb" => {
+                    assert_eq!(service, "usb:");
+                    stream.write_all(b"OKAYrestarting in USB mode\n").unwrap();
+                }
+                _ => unreachable!(),
+            }
+        }
+    });
+    let out = command(&dir)
+        .args(["replay", "--exact"])
+        .arg(recording)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    worker.join().unwrap();
 }
 
 #[test]
