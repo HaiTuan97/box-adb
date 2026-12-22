@@ -1,10 +1,12 @@
 //! Mock-server tests for `tcpip` / `usb` adbd mode switching.
 
 use super::read_adb_req;
-use crate::AdbClient;
-use std::io::Write;
+use crate::{AdbClient, AdbError};
+use std::io::{self, Write};
 use std::net::TcpListener;
+use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
 #[test]
 fn tcpip_switches_adbd_to_tcp_mode() {
@@ -48,6 +50,39 @@ fn usb_switches_adbd_back_to_usb_mode() {
 fn tcpip_rejects_port_zero() {
     let client = AdbClient::new("127.0.0.1:1").unwrap();
     assert!(client.tcpip("TEST", 0).is_err());
+}
+
+#[test]
+fn mode_switch_requires_some_response_data_on_timeout() {
+    for response in ["", "restarting in USB mode\n"] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let (finished, hold_open) = mpsc::channel::<()>();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            assert_eq!(read_adb_req(&mut stream), "host:transport:TEST");
+            stream.write_all(b"OKAY").unwrap();
+            assert_eq!(read_adb_req(&mut stream), "usb:");
+            stream.write_all(b"OKAY").unwrap();
+            stream.write_all(response.as_bytes()).unwrap();
+            let _ = hold_open.recv();
+        });
+        let result = AdbClient::new(address)
+            .unwrap()
+            .with_timeout(Duration::from_millis(250))
+            .usb("TEST");
+        drop(finished);
+        server.join().unwrap();
+        if response.is_empty() {
+            assert!(
+                matches!(&result, Err(AdbError::Io(error))
+                    if matches!(error.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock)),
+                "{result:?}"
+            );
+        } else {
+            assert_eq!(result.unwrap(), response.trim());
+        }
+    }
 }
 
 #[test]

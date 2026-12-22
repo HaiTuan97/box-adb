@@ -5,6 +5,7 @@ use std::path::Path;
 
 use box_adb::{AdbClient, InstallOptions};
 
+use crate::parse_mode_switch;
 use crate::target::{pick_serial, pick_serial_for_mode_switch};
 
 pub(crate) fn run(
@@ -48,18 +49,14 @@ pub(crate) fn run(
             let addr = args.get(1).map(String::as_str).unwrap_or("");
             println!("{}", client.disconnect_wireless(addr).map_err(|e| e.to_string())?);
         }
-        "tcpip" => {
-            let (port, target) = parse_tcpip_args(args)?;
-            let serial = pick_serial_for_mode_switch(client, global_target, target, aliases)?;
-            let msg = client.tcpip(&serial, port).map_err(|e| e.to_string())?;
-            if !msg.is_empty() {
-                println!("{msg}");
+        "tcpip" | "usb" => {
+            let mode = parse_mode_switch(prog, args, global_target, aliases)?;
+            let serial = pick_serial_for_mode_switch(client, mode.target, aliases)?;
+            let msg = match mode.port {
+                Some(port) => client.tcpip(&serial, port),
+                None => client.usb(&serial),
             }
-        }
-        "usb" => {
-            let target = args.get(1).map(String::as_str);
-            let serial = pick_serial_for_mode_switch(client, global_target, target, aliases)?;
-            let msg = client.usb(&serial).map_err(|e| e.to_string())?;
+            .map_err(|e| e.to_string())?;
             if !msg.is_empty() {
                 println!("{msg}");
             }
@@ -169,55 +166,4 @@ pub(crate) fn run(
         _ => unreachable!("routed by dispatcher: {cmd}"),
     }
     Ok(())
-}
-
-/// Parse `tcpip [port] [serial_or_alias]`.
-///
-/// A numeric first argument is always a port: an out-of-range value is an error,
-/// never a device selector (which could restart the wrong device).
-fn parse_tcpip_args(args: &[String]) -> Result<(u16, Option<&str>), String> {
-    let Some(first) = args.get(1) else {
-        return Ok((5555, None));
-    };
-    if first.is_empty() || !first.bytes().all(|b| b.is_ascii_digit()) {
-        return Ok((5555, Some(first)));
-    }
-    let port = first
-        .parse::<std::num::NonZeroU16>()
-        .map_err(|_| format!("invalid TCP port: {first} (expected 1-65535)"))?;
-    Ok((port.get(), args.get(2).map(String::as_str)))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::parse_tcpip_args;
-
-    fn args(items: &[&str]) -> Vec<String> {
-        items.iter().map(|s| s.to_string()).collect()
-    }
-
-    #[test]
-    fn tcpip_parses_port_then_serial() {
-        assert_eq!(
-            parse_tcpip_args(&args(&["tcpip", "5555", "1234"])).unwrap(),
-            (5555, Some("1234"))
-        );
-        assert_eq!(
-            parse_tcpip_args(&args(&["tcpip", "1234"])).unwrap(),
-            (1234, None)
-        );
-        assert_eq!(
-            parse_tcpip_args(&args(&["tcpip", "pixel5"])).unwrap(),
-            (5555, Some("pixel5"))
-        );
-        assert_eq!(parse_tcpip_args(&args(&["tcpip"])).unwrap(), (5555, None));
-    }
-
-    #[test]
-    fn tcpip_rejects_out_of_range_ports_before_target_resolution() {
-        for bad in ["0", "65536", "999999"] {
-            let err = parse_tcpip_args(&args(&["tcpip", bad])).unwrap_err();
-            assert!(err.contains("invalid TCP port"), "{bad}: {err}");
-        }
-    }
 }

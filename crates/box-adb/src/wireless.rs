@@ -59,10 +59,11 @@ impl AdbClient {
             Ok(_) => {}
             // adbd may keep the socket open while it restarts; keep what it sent.
             Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                ) => {}
+                if !buf.is_empty()
+                    && matches!(
+                        e.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                    ) => {}
             Err(e) => return Err(AdbError::Io(e)),
         }
         Ok(String::from_utf8_lossy(&buf).trim().to_owned())

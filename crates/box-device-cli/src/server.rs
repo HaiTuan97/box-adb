@@ -60,8 +60,7 @@ pub fn same_executable(left: &Path, right: &Path) -> bool {
 /// With an explicit `ADB_SERVER_SOCKET` (from `-L` or the environment) the configured
 /// address is used as-is: if it cannot be reached the command fails instead of
 /// talking to the default server, which could restart adbd on the wrong device.
-pub fn ensure_adb_server() -> Result<(), String> {
-    let client = AdbClient::connect_default().map_err(|e| e.to_string())?;
+pub(crate) fn ensure_adb_server(client: &AdbClient) -> Result<(), String> {
     if client.probe().is_ok() {
         return Ok(());
     }
@@ -105,5 +104,26 @@ pub fn ensure_adb_server() -> Result<(), String> {
             ));
         }
         thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ensure_adb_server;
+    use box_adb::AdbClient;
+    use std::io::Read;
+    use std::net::TcpListener;
+
+    #[test]
+    fn probe_connects_to_the_supplied_client_endpoint() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let client = AdbClient::new(listener.local_addr().unwrap()).unwrap();
+
+        ensure_adb_server(&client).unwrap();
+
+        let (mut stream, _) = listener.accept().unwrap();
+        stream.set_nonblocking(false).unwrap();
+        assert_eq!(stream.read(&mut [0]).unwrap(), 0);
     }
 }

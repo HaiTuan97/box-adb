@@ -365,6 +365,7 @@ fn tcpip_and_usb_toggle_natively_with_alias_targeting() {
             .env("HOME", &dir.0)
             .env("BOX_ADB_ADB_PATH", &fake_adb)
             .env("ANDROID_ADB_SERVER_ADDRESS", "::1")
+            .env("ADB_SERVER_SOCKET", "localfilesystem:/tmp/box-adb-unused.sock")
             .args(args)
             .output()
             .unwrap()

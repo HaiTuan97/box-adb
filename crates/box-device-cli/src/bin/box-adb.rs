@@ -92,6 +92,25 @@ fn run() -> Result<(), String> {
             }
         }
         if let Some(sub) = route {
+            if matches!(sub.as_str(), "tcpip" | "usb") {
+                let inherited_socket =
+                    if server_socket.is_none() && server_host.is_none() && server_port_raw.is_none() {
+                        env::var_os("ADB_SERVER_SOCKET")
+                    } else {
+                        None
+                    };
+                if server_socket
+                    .as_deref()
+                    .or(inherited_socket.as_deref())
+                    .is_some_and(adb_compat::is_unix_server_socket)
+                {
+                    return adb_compat::unix_socket_mode_switch(
+                        server_socket,
+                        pre_target,
+                        args.split_off(idx),
+                    );
+                }
+            }
             if let Some(sock) = server_socket {
                 // SAFETY: single-threaded CLI entrypoint before spawning threads.
                 unsafe { env::set_var("ADB_SERVER_SOCKET", sock) };

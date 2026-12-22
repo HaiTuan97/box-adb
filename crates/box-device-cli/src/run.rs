@@ -149,10 +149,6 @@ fn run_with_prog_inner(prog: &str, args: &[String]) -> Result<(), String> {
         return Ok(());
     }
 
-    if matches!(cmd, "tcpip" | "usb") {
-        crate::server::ensure_adb_server()?;
-    }
-
     let client = AdbClient::connect_default().map_err(|e| e.to_string())?;
 
     match cmd {

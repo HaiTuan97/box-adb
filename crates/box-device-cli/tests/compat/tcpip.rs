@@ -27,12 +27,121 @@ fn mode_switches_reject_conflicting_device_selectors() {
             !out.status.success() && stderr.contains("conflicting device selectors"),
             "{args:?}: {stderr}"
         );
-        while let Ok((mut stream, _)) = listener.accept() {
-            // The startup probe may connect, but must send no ADB request.
-            stream.set_nonblocking(false).unwrap();
-            assert_eq!(read_adb_request(&mut stream), None);
-        }
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
     }
+}
+
+#[test]
+fn mode_switches_reject_surplus_operands_before_connecting() {
+    let dir = TempDir::new("mode-switch-surplus");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let socket = format!("tcp:{}", listener.local_addr().unwrap());
+    for args in [
+        &["tcpip", "pixel5", "5038"][..],
+        &["tcpip", "5038", "pixel5", "extra"][..],
+        &["usb", "pixel5", "pixel6"][..],
+    ] {
+        let out = Command::new(BOX)
+            .env("HOME", &dir.0)
+            .args(["-L", &socket])
+            .args(args)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && stderr.contains(&format!("usage: box-adb {}", args[0])),
+            "{args:?}: {stderr}"
+        );
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+}
+
+#[test]
+fn non_utf8_server_address_or_port_is_rejected() {
+    let dir = TempDir::new("server-endpoint-non-utf8");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    for key in ["ANDROID_ADB_SERVER_ADDRESS", "ANDROID_ADB_SERVER_PORT"] {
+        let out = Command::new(BOX)
+            .env("HOME", &dir.0)
+            .env_remove("ADB_SERVER_SOCKET")
+            .env("ANDROID_ADB_SERVER_ADDRESS", "127.0.0.1")
+            .env(
+                "ANDROID_ADB_SERVER_PORT",
+                listener.local_addr().unwrap().port().to_string(),
+            )
+            .env(key, OsStr::from_bytes(b"\xff"))
+            .args(["device", "devices"])
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && stderr.contains(&format!("{key} must be valid UTF-8")),
+            "{stderr}"
+        );
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+}
+
+#[test]
+fn unix_socket_mode_switches_forward_the_selected_endpoint_and_device() {
+    let dir = TempDir::new("mode-switch-unix");
+    let cfg_dir = dir.0.join(".config/box-adb");
+    fs::create_dir_all(&cfg_dir).unwrap();
+    fs::write(cfg_dir.join("devices.conf"), "fold=SER\n").unwrap();
+    let fake_adb = dir.0.join("adb");
+    fs::write(
+        &fake_adb,
+        "#!/bin/sh\nprintf '%s\\n' \"${ADB_SERVER_SOCKET-unset}\" \"$@\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&fake_adb, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let run = |socket, args: &[&str]| {
+        let mut cmd = Command::new(BOX);
+        cmd.env("HOME", &dir.0)
+            .env("BOX_ADB_ADB_PATH", &fake_adb)
+            .env_remove("ADB_SERVER_SOCKET");
+        if let Some(socket) = socket {
+            cmd.env("ADB_SERVER_SOCKET", socket);
+        }
+        cmd.args(args).output().unwrap()
+    };
+    let spec = "localfilesystem:/tmp/box-adb-test.sock";
+    let usb = run(None, &["-L", spec, "-s", "fold", "usb", "SER"]);
+    assert!(
+        usb.status.success(),
+        "{}",
+        String::from_utf8_lossy(&usb.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&usb.stdout),
+        format!("unset\n-L\n{spec}\n-s\nSER\nusb\n")
+    );
+    let tcpip = run(Some(spec), &["tcpip", "fold"]);
+    assert!(
+        tcpip.status.success(),
+        "{}",
+        String::from_utf8_lossy(&tcpip.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&tcpip.stdout),
+        format!("{spec}\n-s\nSER\ntcpip\n5555\n")
+    );
+    let invalid = run(Some(spec), &["usb", "fold", "other"]);
+    assert!(!invalid.status.success());
+    assert!(invalid.stdout.is_empty(), "Platform Tools was invoked");
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("usage: box-adb usb"));
 }
 
 #[test]
@@ -121,7 +230,7 @@ fn tcpip_explicit_socket_never_falls_back_to_the_default_server() {
             &[],
             Some(("ADB_SERVER_SOCKET", "tcp:127.0.0.1:1")),
         ),
-        ("-L unix", &["-L", "/tmp/box-adb-missing.sock"], None),
+        ("-L invalid", &["-L", "/tmp/box-adb-missing.sock"], None),
     ];
     for (label, extra_args, extra_env) in cases {
         let mut cmd = Command::new(BOX);
