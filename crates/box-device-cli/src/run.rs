@@ -12,6 +12,7 @@ use box_ui::UiNode;
 
 use crate::alias::save_aliases;
 use crate::commands;
+use crate::device_args::DeviceArgs;
 use crate::help::{subcommand_help, usage};
 use crate::record;
 use crate::target::pick_serial;
@@ -37,68 +38,13 @@ fn run_with_prog_inner(
     args: &[String],
     server: ServerContext<'_>,
 ) -> Result<(), String> {
-    let mut target_flags = Vec::new();
-    let mut direct_usb = false;
-    let mut transport = box_adb::Transport::from_env()
+    let transport = box_adb::Transport::from_env()
         .map_err(|e| e.to_string())?
         .unwrap_or_default();
-    let mut rest_owned: Vec<String> = Vec::with_capacity(args.len());
-    let mut idx = 0;
-    while idx < args.len() {
-        let a = &args[idx];
-        let is_pass_subcmd = rest_owned
-            .first()
-            .is_some_and(|c| matches!(c.as_str(), "shell" | "type"));
-        if !is_pass_subcmd && a == "--direct-usb" {
-            direct_usb = true;
-            idx += 1;
-            continue;
-        }
-        if !is_pass_subcmd && a == "--transport" {
-            let val = args
-                .get(idx + 1)
-                .ok_or_else(|| format!("usage: {prog} --transport <native|legacy-cli|legacy-shim>"))?;
-            transport = box_adb::Transport::parse(val).map_err(|e| e.to_string())?;
-            idx += 2;
-            continue;
-        }
-        if !is_pass_subcmd && let Some(val) = a.strip_prefix("--transport=") {
-            transport = box_adb::Transport::parse(val).map_err(|e| e.to_string())?;
-            idx += 1;
-            continue;
-        }
-        if !is_pass_subcmd && (a == "-s" || a == "--serial") {
-            let val = args
-                .get(idx + 1)
-                .ok_or_else(|| format!("usage: {prog} -s <serial_or_alias> <command> ..."))?;
-            target_flags.push(val.as_str());
-            idx += 2;
-            continue;
-        }
-        if !is_pass_subcmd
-            && let Some(val) = a.strip_prefix("--serial=").or_else(|| {
-                if rest_owned.is_empty()
-                    || rest_owned
-                        .first()
-                        .is_some_and(|cmd| matches!(cmd.as_str(), "tcpip" | "usb"))
-                {
-                    a.strip_prefix("-s").filter(|v| !v.is_empty())
-                } else {
-                    None
-                }
-            })
-        {
-            target_flags.push(val);
-            idx += 1;
-            continue;
-        }
-        rest_owned.push(a.clone());
-        idx += 1;
-    }
-    let args = &rest_owned;
-    let global_target = target_flags.last().copied();
-
-    let cmd = args.first().map(String::as_str).unwrap_or("help");
+    let parsed = DeviceArgs::parse(prog, args, transport)?;
+    let args = &parsed.argv;
+    let global_target = parsed.target_flags.last().copied();
+    let cmd = parsed.command();
     match cmd {
         "-V" | "--version" | "version" => {
             let bin = prog.split_whitespace().next().unwrap_or(prog);
@@ -150,7 +96,7 @@ fn run_with_prog_inner(
         return Ok(());
     }
 
-    if direct_usb && cmd == "devices" {
+    if parsed.direct_usb && cmd == "devices" {
         for d in box_adb::usb::list_usb_adb_devices().map_err(|e| e.to_string())? {
             let serial = d.serial.as_deref().unwrap_or("-");
             let alias = aliases
@@ -175,7 +121,7 @@ fn run_with_prog_inner(
         ServerContext::Live => None,
     };
     let recorded_server = recorded_step.and_then(|step| step.adb_server.as_deref());
-    if matches!(cmd, "tcpip" | "usb") {
+    if parsed.is_mode_switch() {
         let recorded_target = match recorded_step {
             None => None,
             Some(step) => {
@@ -188,7 +134,7 @@ fn run_with_prog_inner(
                 Some(crate::mode_switch::RecordedTarget { server, serial })
             }
         };
-        return crate::mode_switch::run(prog, args, &target_flags, &aliases, recorded_target);
+        return crate::mode_switch::run(prog, args, &parsed.target_flags, &aliases, recorded_target);
     }
 
     let client = match recorded_server {
@@ -198,7 +144,7 @@ fn run_with_prog_inner(
     .map_err(|e| e.to_string())?;
     match cmd {
         "devices" | "pair" | "connect" | "status" | "apps" | "launch" | "ls" | "pull" => {
-            commands::run_device(&client, args, global_target, &aliases, prog, transport)?
+            commands::run_device(&client, args, global_target, &aliases, prog, parsed.transport)?
         }
         "dump-ui" | "find-text" | "force-stop" | "stop" | "push" | "screenshot" | "screencap"
         | "tap" | "swipe" | "key" | "logcat" => {
@@ -273,6 +219,7 @@ pub fn replay_actions(
             None => pick_serial(client, record::explicit_target(argv).as_deref(), &aliases),
         };
         if options.semantic
+            && step.adb_serial.is_none()
             && !options.dry_run
             && let Some(target) = &step.target
         {

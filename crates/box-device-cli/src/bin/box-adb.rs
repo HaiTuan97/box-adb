@@ -12,6 +12,7 @@ mod record_replay;
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
+use std::num::NonZeroU16;
 use std::path::Path;
 use std::process;
 
@@ -92,31 +93,41 @@ fn run() -> Result<(), String> {
             }
         }
         if let Some(sub) = route {
+            let top_level_mode_switch = matches!(sub.as_str(), "tcpip" | "usb");
+            if server_socket.is_some() && (server_host.is_some() || server_port_raw.is_some()) {
+                return Err("-L is incompatible with -H or -P".to_owned());
+            }
             if let Some(sock) = server_socket {
                 // SAFETY: single-threaded CLI entrypoint before spawning threads.
                 unsafe { env::set_var("ADB_SERVER_SOCKET", sock) };
             } else if server_host.is_some() || server_port_raw.is_some() {
                 let host = match server_host.as_deref() {
-                    Some(host) => host
-                        .to_str()
-                        .ok_or_else(|| "invalid ADB server host: expected UTF-8".to_owned())?,
-                    None => "127.0.0.1",
+                    Some(host) => Some(
+                        host.to_str()
+                            .ok_or_else(|| "invalid ADB server host: expected UTF-8".to_owned())?,
+                    ),
+                    None => (!top_level_mode_switch).then_some("127.0.0.1"),
                 };
-                let port: u16 = match server_port_raw.as_deref() {
-                    Some(raw) => raw
-                        .trim()
-                        .parse()
-                        .map_err(|_| format!("invalid ADB server port: {raw}"))?,
-                    None => 5037,
+                let port = match server_port_raw.as_deref() {
+                    Some(raw) => Some(
+                        raw.trim()
+                            .parse::<NonZeroU16>()
+                            .map_err(|_| format!("invalid ADB server port: {raw}"))?
+                            .get(),
+                    ),
+                    None => (!top_level_mode_switch).then_some(5037),
                 };
-                // -H/-P describe a server endpoint, not a pinned socket: keep it possible
-                // to start a stopped local server at exactly that endpoint. Set both
-                // components so inherited variables cannot change the omitted one.
+                // Top-level mode switches inherit the omitted component, as Platform
+                // Tools does. The device and mirror routes keep their existing defaults.
                 // SAFETY: single-threaded CLI entrypoint before spawning threads.
                 unsafe {
                     env::remove_var("ADB_SERVER_SOCKET");
-                    env::set_var("ANDROID_ADB_SERVER_ADDRESS", host);
-                    env::set_var("ANDROID_ADB_SERVER_PORT", port.to_string());
+                    if let Some(host) = host {
+                        env::set_var("ANDROID_ADB_SERVER_ADDRESS", host);
+                    }
+                    if let Some(port) = port {
+                        env::set_var("ANDROID_ADB_SERVER_PORT", port.to_string());
+                    }
                 }
             }
             let rest = args.split_off(idx);

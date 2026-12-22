@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::env;
 use std::ffi::OsString;
 use std::fs;
+use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
@@ -97,13 +98,19 @@ pub(crate) fn ensure_adb_server(client: &AdbClient, pinned: bool) -> Result<(), 
             client.addr()
         ));
     }
-    let adb = platform_adb().map_err(|e| format!("ADB server is not running and {e}"))?;
-    let mut command = Command::new(&adb);
-    if client.addr().port() != 5037 {
-        command.arg("-P").arg(client.addr().port().to_string());
+    if client.addr().ip() != Ipv4Addr::LOCALHOST {
+        return Err(format!(
+            "cannot auto-start Platform Tools adb at {}; start the server at that address first",
+            client.addr()
+        ));
     }
-    let status = command
-        .arg("start-server")
+    let adb = platform_adb().map_err(|e| format!("ADB server is not running and {e}"))?;
+    // Without a hostname Platform Tools starts its normal local loopback listener.
+    let status = Command::new(&adb)
+        .env_remove("ADB_SERVER_SOCKET")
+        .env_remove("ANDROID_ADB_SERVER_ADDRESS")
+        .env_remove("ANDROID_ADB_SERVER_PORT")
+        .args(["-P", &client.addr().port().to_string(), "start-server"])
         .status()
         .map_err(|e| format!("start ADB server with {}: {e}", adb.display()))?;
     if !status.success() {

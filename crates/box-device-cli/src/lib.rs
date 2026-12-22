@@ -8,6 +8,7 @@ pub mod shm;
 mod agent;
 mod alias;
 mod commands;
+mod device_args;
 mod help;
 mod mode_switch;
 mod run;

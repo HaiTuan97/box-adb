@@ -321,6 +321,87 @@ fn tcpip_explicit_socket_never_falls_back_to_the_default_server() {
 }
 
 #[test]
+fn host_only_mode_switch_inherits_the_adb_server_port() {
+    let dir = TempDir::new("mode-switch-inherited-port");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = thread::spawn(move || {
+        let (mut stream, request) = accept_adb_request(&listener);
+        assert_eq!(request, "host:devices-l");
+        stream.write_all(b"OKAY000bSER\tdevice\n").unwrap();
+        drop(stream);
+        let (mut stream, request) = accept_adb_request(&listener);
+        assert_eq!(request, "host:transport:SER");
+        stream.write_all(b"OKAY").unwrap();
+        assert_eq!(read_adb_request(&mut stream).as_deref(), Some("usb:"));
+        stream.write_all(b"OKAYrestarting in USB mode\n").unwrap();
+    });
+
+    let out = Command::new(BOX)
+        .env("HOME", &dir.0)
+        .env(
+            "ADB_SERVER_SOCKET",
+            "localfilesystem:/tmp/box-adb-unused.sock",
+        )
+        .env("ANDROID_ADB_SERVER_ADDRESS", "invalid:host")
+        .env("ANDROID_ADB_SERVER_PORT", port.to_string())
+        .args(["-H", "127.0.0.1", "-s", "SER", "usb"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    server.join().unwrap();
+}
+
+#[test]
+fn port_only_mode_switch_does_not_replace_an_unresolvable_inherited_host() {
+    let dir = TempDir::new("mode-switch-inherited-host");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let endpoint = listener.local_addr().unwrap();
+    let out = Command::new(BOX)
+        .env("HOME", &dir.0)
+        .env("ADB_SERVER_SOCKET", format!("tcp:{endpoint}"))
+        .env("ANDROID_ADB_SERVER_ADDRESS", "invalid:host")
+        .args(["-P", &endpoint.port().to_string(), "-s", "SER", "usb"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+}
+
+#[test]
+fn mode_switches_reject_conflicting_server_flags_before_connecting() {
+    let dir = TempDir::new("mode-switch-endpoint-conflict");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let socket = format!("tcp:{}", listener.local_addr().unwrap());
+    for flags in [["-H", "127.0.0.1"], ["-P", "5037"]] {
+        let out = Command::new(BOX)
+            .env("HOME", &dir.0)
+            .args(flags)
+            .args(["-L", &socket, "usb"])
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && stderr.contains("-L is incompatible with -H or -P"),
+            "{stderr}"
+        );
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+    }
+}
+
+#[test]
 fn tcpip_starts_the_local_adb_server_when_it_is_not_running() {
     let dir = TempDir::new("tcpip-autostart");
     let marker = dir.0.join("server-started");
@@ -332,9 +413,11 @@ fn tcpip_starts_the_local_adb_server_when_it_is_not_running() {
     let fake_adb = dir.0.join("adb");
     fs::write(
         &fake_adb,
-        "#!/bin/sh\n[ \"$#\" -eq 3 ] && [ \"$1\" = -P ] && \
-         [ \"$2\" = \"$ANDROID_ADB_SERVER_PORT\" ] && [ \"$3\" = start-server ] || exit 99\n\
-         : > \"$BOX_TEST_START_MARKER\"\n",
+        r#"#!/bin/sh
+[ "$#" -eq 3 ] && [ "$1" = -P ] && [ "$2" = "$BOX_TEST_PORT" ] && [ "$3" = start-server ] || exit 99
+[ -z "${ADB_SERVER_SOCKET+x}${ANDROID_ADB_SERVER_ADDRESS+x}${ANDROID_ADB_SERVER_PORT+x}" ] || exit 98
+: > "$BOX_TEST_START_MARKER"
+"#,
     )
     .unwrap();
     fs::set_permissions(&fake_adb, fs::Permissions::from_mode(0o755)).unwrap();
@@ -369,8 +452,13 @@ fn tcpip_starts_the_local_adb_server_when_it_is_not_running() {
         .env("HOME", &dir.0)
         .env("BOX_ADB_ADB_PATH", &fake_adb)
         .env("BOX_TEST_START_MARKER", dir.0.join("server-started"))
-        .env_remove("ADB_SERVER_SOCKET")
-        .env_remove("ANDROID_ADB_SERVER_PORT")
+        .env("BOX_TEST_PORT", port.to_string())
+        .env(
+            "ADB_SERVER_SOCKET",
+            "localfilesystem:/tmp/box-adb-unused.sock",
+        )
+        .env("ANDROID_ADB_SERVER_ADDRESS", "127.0.0.1")
+        .env("ANDROID_ADB_SERVER_PORT", "5037")
         .args(["-P", &port.to_string(), "tcpip", "5555"])
         .output()
         .unwrap();
@@ -447,6 +535,7 @@ fn tcpip_requires_selector_with_multiple_transports() {
 
     let out = Command::new(BOX)
         .env("HOME", &dir.0)
+        .env_remove("ANDROID_ADB_SERVER_ADDRESS")
         .args(["-P", &port.to_string(), "tcpip", "5555"])
         .output()
         .unwrap();

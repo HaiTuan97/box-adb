@@ -220,6 +220,36 @@ fn legacy_mode_switch_missing_the_endpoint_or_serial_is_not_sent() {
 }
 
 #[test]
+fn replay_rejects_a_guarded_non_mode_command_with_a_pinned_serial() {
+    let dir = TempDir::new("replay-non-mode-serial");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let recording = dir.0.join("guarded-tap.jsonl");
+    let step = json!({
+        "argv": ["--transport", "native", "-s", "usb", "tap", "100", "200"],
+        "adb_server": format!("tcp:{}", listener.local_addr().unwrap()),
+        "adb_serial": "OTHER",
+        "wait": {"ui": {"text_contains": "ready"}}
+    });
+    fs::write(&recording, step.to_string()).unwrap();
+    let out = command(&dir)
+        .args(["replay", "--exact"])
+        .arg(recording)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success()
+            && stderr.contains("adb_serial is only supported for recorded tcpip and usb commands"),
+        "{stderr}"
+    );
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+}
+
+#[test]
 fn unix_wait_or_expect_fails_before_any_command_is_sent() {
     let dir = TempDir::new("replay-unix-guard");
     let fake_adb = dir.0.join("adb");

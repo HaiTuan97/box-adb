@@ -3,8 +3,10 @@
 use std::fs;
 use std::path::Path;
 
+use box_adb::Transport;
 use serde_json::Value;
 
+use crate::device_args::DeviceArgs;
 use crate::record::guard::{DEFAULT_POLL_MS, DEFAULT_SETTLE_MS, DEFAULT_TIMEOUT_MS, UiCondition};
 use crate::record::ui_target::UiTarget;
 
@@ -82,6 +84,11 @@ impl ActionStep {
             }
             Some(_) => return Err("adb_serial must be a valid non-empty ADB serial".to_owned()),
         };
+        if adb_serial.is_some()
+            && !DeviceArgs::parse("box-adb device", &argv, Transport::default())?.is_mode_switch()
+        {
+            return Err("adb_serial is only supported for recorded tcpip and usb commands".to_owned());
+        }
         Ok(Self {
             argv,
             adb_server,
