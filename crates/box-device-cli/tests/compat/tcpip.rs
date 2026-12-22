@@ -155,6 +155,7 @@ fn unix_socket_mode_switches_forward_the_selected_endpoint_and_device() {
         cmd.env("HOME", &dir.0)
             .env("BOX_ADB_ADB_PATH", &fake_adb)
             .env("BOX_ADB_RECORD", &recording)
+            .env("ANDROID_SERIAL", OsStr::from_bytes(b"\xff"))
             .env_remove("ADB_SERVER_SOCKET");
         if let Some(socket) = socket {
             cmd.env("ADB_SERVER_SOCKET", socket);

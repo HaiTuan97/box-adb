@@ -17,13 +17,10 @@ pub(crate) fn pick_serial(client: &AdbClient, explicit: Option<&str>, aliases: &
 /// where Platform Tools required an explicit selector.
 pub(crate) fn pick_serial_for_mode_switch(
     client: &AdbClient,
-    explicit: Option<&str>,
+    target: Option<&str>,
     aliases: &BTreeMap<String, String>,
 ) -> Result<String, String> {
-    crate::server::ensure_adb_server(client)?;
     let devices = client.list_devices().map_err(|e| e.to_string())?;
-    let env_serial = env::var("ANDROID_SERIAL").ok().filter(|s| !s.is_empty());
-    let target = explicit.or(env_serial.as_deref());
     if target.is_none() && devices.len() > 1 {
         let serials: Vec<&str> = devices.iter().map(|d| d.serial.as_str()).collect();
         return Err(format!(

@@ -94,5 +94,7 @@ mod adb_compat;
 mod opt;
 #[path = "compat/pkg.rs"]
 mod pkg;
+#[path = "compat/replay_mode.rs"]
+mod replay_mode;
 #[path = "compat/tcpip.rs"]
 mod tcpip;

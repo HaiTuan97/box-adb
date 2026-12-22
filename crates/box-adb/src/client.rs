@@ -30,7 +30,7 @@ impl AdbClient {
     /// to `127.0.0.1:5037`, which could target the wrong device.
     pub fn connect_default() -> Result<Self, AdbError> {
         if let Some(sock) = server_env("ADB_SERVER_SOCKET")? {
-            return Self::new(parse_server_socket(&sock)?);
+            return Self::connect_socket(&sock);
         }
         let host = server_env("ANDROID_ADB_SERVER_ADDRESS")?;
         let host = host
@@ -45,6 +45,11 @@ impl AdbClient {
             _ => 5037,
         };
         Self::new((host, port))
+    }
+
+    /// Use this explicit ADB server socket without consulting the environment.
+    pub fn connect_socket(socket: &str) -> Result<Self, AdbError> {
+        Self::new(parse_server_socket(socket)?)
     }
 
     pub fn new(addr: impl ToSocketAddrs) -> Result<Self, AdbError> {

@@ -42,6 +42,7 @@ Env: BOX_ADB_RECORD=1|0|<path> overrides the saved state for one command.";
 
 pub(crate) const REPLAY_HELP: &str = "Usage: box-adb replay [file] [--exact|--semantic] [--dry-run] [--keep-going] [--from N] [--to N] [--delay MS] [--quiet] [--json]\n\
 Re-run recorded device action steps.\n\
+Mode switches use the recorded ADB server. Re-record older tcpip or usb steps that lack a server endpoint.\n\
   --semantic     Re-resolve recorded tap/long-press targets by UI identity (default)\n\
   --exact        Reuse recorded coordinates verbatim\n\
   --dry-run      Print the steps without touching the device\n\

@@ -79,18 +79,16 @@ pub fn same_executable(left: &Path, right: &Path) -> bool {
 
 /// Make sure the ADB server is reachable, starting the local server when needed.
 ///
-/// With an explicit `ADB_SERVER_SOCKET` (from `-L` or the environment) the configured
-/// address is used as-is: if it cannot be reached the command fails instead of
-/// talking to the default server, which could restart adbd on the wrong device.
-pub(crate) fn ensure_adb_server(client: &AdbClient) -> Result<(), String> {
+/// An explicit socket or recorded replay endpoint pins the client to that server.
+/// If it cannot be reached, stop before starting a different server.
+pub(crate) fn ensure_adb_server(client: &AdbClient, pinned: bool) -> Result<(), String> {
     if client.probe().is_ok() {
         return Ok(());
     }
-    if box_adb::server_socket_is_explicit() {
-        let socket = env::var("ADB_SERVER_SOCKET").unwrap_or_default();
+    if pinned {
         return Err(format!(
-            "cannot reach ADB server at {socket:?}; refusing to fall back to the default server \
-             (unset ADB_SERVER_SOCKET or fix the -L value)"
+            "cannot reach the selected ADB server at {}; refusing to fall back to the default server",
+            client.addr()
         ));
     }
     if !client.addr().ip().is_loopback() {
@@ -142,7 +140,7 @@ mod tests {
         listener.set_nonblocking(true).unwrap();
         let client = AdbClient::new(listener.local_addr().unwrap()).unwrap();
 
-        ensure_adb_server(&client).unwrap();
+        ensure_adb_server(&client, false).unwrap();
 
         let (mut stream, _) = listener.accept().unwrap();
         stream.set_nonblocking(false).unwrap();

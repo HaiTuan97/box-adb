@@ -1,13 +1,16 @@
 //! Shared argument validation for native and delegated ADB mode switches.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::env;
 use std::ffi::OsString;
 use std::num::NonZeroU16;
+use std::path::Path;
 
 use box_adb::AdbClient;
 
-use crate::server::platform_adb_command;
+use crate::record::note_adb_server;
+use crate::server::{ensure_adb_server, platform_adb_command};
 use crate::target::pick_serial_for_mode_switch;
 
 pub(crate) fn run(
@@ -15,11 +18,34 @@ pub(crate) fn run(
     args: &[String],
     target_flags: &[&str],
     aliases: &BTreeMap<String, String>,
+    recorded_server: Option<&str>,
 ) -> Result<(), String> {
     let mode = parse_mode_switch(prog, args, target_flags, aliases)?;
-    if is_unix_server_socket() {
+    let env_target = if mode.target.is_none() {
+        match env::var("ANDROID_SERIAL") {
+            Ok(target) if !target.is_empty() => Some(target),
+            Ok(_) | Err(env::VarError::NotPresent) => None,
+            Err(env::VarError::NotUnicode(_)) => {
+                return Err("ANDROID_SERIAL must be valid UTF-8".to_owned());
+            }
+        }
+    } else {
+        None
+    };
+    let target = mode.target.or(env_target.as_deref());
+
+    let inherited_server = if recorded_server.is_none() {
+        env::var("ADB_SERVER_SOCKET").ok()
+    } else {
+        None
+    };
+    let server = recorded_server.or(inherited_server.as_deref());
+    if let Some(server) = server
+        && let Some(socket) = unix_server_socket(server, recorded_server.is_some())?
+    {
+        note_adb_server(socket.to_string());
         let mut forwarded = Vec::new();
-        if let Some(target) = mode.target {
+        if let Some(target) = target {
             forwarded.extend([
                 OsString::from("-s"),
                 OsString::from(target_serial(target, aliases)),
@@ -30,6 +56,8 @@ pub(crate) fn run(
             forwarded.push(OsString::from(port.to_string()));
         }
         let status = platform_adb_command(forwarded, aliases)?
+            .env("ADB_SERVER_SOCKET", socket.as_ref())
+            .env_remove("ANDROID_SERIAL")
             .status()
             .map_err(|error| format!("launch Platform Tools adb: {error}"))?;
         return if status.success() {
@@ -42,8 +70,17 @@ pub(crate) fn run(
         };
     }
 
-    let client = AdbClient::connect_default().map_err(|e| e.to_string())?;
-    let serial = pick_serial_for_mode_switch(&client, mode.target, aliases)?;
+    let client = match recorded_server {
+        Some(socket) => AdbClient::connect_socket(socket),
+        None => AdbClient::connect_default(),
+    }
+    .map_err(|e| e.to_string())?;
+    note_adb_server(format!("tcp:{}", client.addr()));
+    ensure_adb_server(
+        &client,
+        recorded_server.is_some() || box_adb::server_socket_is_explicit(),
+    )?;
+    let serial = pick_serial_for_mode_switch(&client, target, aliases)?;
     let message = match mode.port {
         Some(port) => client.tcpip(&serial, port),
         None => client.usb(&serial),
@@ -55,16 +92,26 @@ pub(crate) fn run(
     Ok(())
 }
 
-fn is_unix_server_socket() -> bool {
-    env::var("ADB_SERVER_SOCKET").is_ok_and(|socket| {
-        socket.split_once(':').is_some_and(|(kind, name)| {
-            !name.is_empty()
-                && matches!(
-                    kind,
-                    "local" | "localfilesystem" | "localabstract" | "localreserved"
-                )
-        })
-    })
+fn unix_server_socket(socket: &str, replaying: bool) -> Result<Option<Cow<'_, str>>, String> {
+    let Some((kind, name)) = socket.split_once(':') else {
+        return Ok(None);
+    };
+    match kind {
+        "local" | "localfilesystem" if !name.is_empty() && Path::new(name).is_relative() => {
+            if replaying {
+                return Err("a recorded Unix ADB socket must use an absolute path".to_owned());
+            }
+            let path = env::current_dir().map_err(|e| e.to_string())?.join(name);
+            let path = path
+                .to_str()
+                .ok_or("Unix ADB socket path must be valid UTF-8")?;
+            Ok(Some(Cow::Owned(format!("{kind}:{path}"))))
+        }
+        "local" | "localfilesystem" | "localabstract" | "localreserved" if !name.is_empty() => {
+            Ok(Some(Cow::Borrowed(socket)))
+        }
+        _ => Ok(None),
+    }
 }
 
 fn target_serial<'a>(target: &'a str, aliases: &'a BTreeMap<String, String>) -> &'a str {

@@ -21,10 +21,21 @@ pub fn run(args: &[String]) -> Result<(), String> {
 }
 
 pub fn run_with_prog(prog: &str, args: &[String]) -> Result<(), String> {
-    record::with_recording(args, || run_with_prog_inner(prog, args))
+    record::with_recording(args, || {
+        run_with_prog_inner(prog, args, ServerContext::Live)
+    })
 }
 
-fn run_with_prog_inner(prog: &str, args: &[String]) -> Result<(), String> {
+enum ServerContext<'a> {
+    Live,
+    Replay(Option<&'a str>),
+}
+
+fn run_with_prog_inner(
+    prog: &str,
+    args: &[String],
+    server: ServerContext<'_>,
+) -> Result<(), String> {
     let mut target_flags = Vec::new();
     let mut direct_usb = false;
     let mut transport = box_adb::Transport::from_env()
@@ -158,11 +169,23 @@ fn run_with_prog_inner(prog: &str, args: &[String]) -> Result<(), String> {
         return Ok(());
     }
 
-    if matches!(cmd, "tcpip" | "usb") {
-        return crate::mode_switch::run(prog, args, &target_flags, &aliases);
+    let is_mode_switch = matches!(cmd, "tcpip" | "usb");
+    let recorded_server = match server {
+        ServerContext::Replay(None) if is_mode_switch => {
+            return Err("mode-switch recording has no ADB server endpoint; record the command again before replaying".to_owned());
+        }
+        ServerContext::Replay(endpoint) => endpoint,
+        ServerContext::Live => None,
+    };
+    if is_mode_switch {
+        return crate::mode_switch::run(prog, args, &target_flags, &aliases, recorded_server);
     }
 
-    let client = AdbClient::connect_default().map_err(|e| e.to_string())?;
+    let client = match recorded_server {
+        Some(socket) => AdbClient::connect_socket(socket),
+        None => AdbClient::connect_default(),
+    }
+    .map_err(|e| e.to_string())?;
     match cmd {
         "devices" | "pair" | "connect" | "status" | "apps" | "launch" | "ls" | "pull" => {
             commands::run_device(&client, args, global_target, &aliases, prog, transport)?
@@ -199,10 +222,16 @@ pub fn replay_actions(
         ..Default::default()
     };
     let started = std::time::Instant::now();
-    let needs_ui = steps
+    let needs_ui = |step: &record::ActionStep| {
+        !options.dry_run
+            && (step.wait.is_some()
+                || step.expect.is_some()
+                || (options.semantic && step.target.is_some()))
+    };
+    let default_client = if steps
         .iter()
-        .any(|step| step.wait.is_some() || step.expect.is_some());
-    let client = if !options.dry_run && (options.semantic || needs_ui) {
+        .any(|step| step.adb_server.is_none() && needs_ui(step))
+    {
         AdbClient::connect_default().ok()
     } else {
         None
@@ -215,12 +244,21 @@ pub fn replay_actions(
             summary.skipped += 1;
             continue;
         }
+        let recorded_server = step.adb_server.as_deref();
+        let recorded_client = recorded_server
+            .filter(|_| needs_ui(step))
+            .and_then(|socket| AdbClient::connect_socket(socket).ok());
+        let client = if recorded_server.is_some() {
+            recorded_client.as_ref()
+        } else {
+            default_client.as_ref()
+        };
         let mut argv = step.argv.clone();
         if options.semantic
             && !options.dry_run
             && let Some(target) = &step.target
         {
-            let resolved = client.as_ref().and_then(|client| {
+            let resolved = client.and_then(|client| {
                 let serial =
                     pick_serial(client, record::explicit_target(&argv).as_deref(), &aliases).ok()?;
                 let nodes = fast_or_adb_ui_nodes(client, &serial, true).ok()?;
@@ -243,14 +281,19 @@ pub fn replay_actions(
         let serial_argv = guarded.argv.clone();
         let mut ui = || -> Result<Vec<UiNode>, String> {
             let client = client
-                .as_ref()
                 .ok_or_else(|| "no device connection available for wait/expect".to_owned())?;
             let serial =
                 pick_serial(client, record::explicit_target(&serial_argv).as_deref(), &aliases)?;
             fast_or_adb_ui_nodes(client, &serial, true)
         };
         let mut exec = |argv: &[String]| {
-            record::without_recording(|| run_with_prog_inner("box-adb device", argv))
+            record::without_recording(|| {
+                run_with_prog_inner(
+                    "box-adb device",
+                    argv,
+                    ServerContext::Replay(recorded_server),
+                )
+            })
         };
         let mut sleep = |ms: u64| thread::sleep(Duration::from_millis(ms));
         let result = record::run_step_guarded(&guarded, &mut ui, &mut exec, &mut sleep);

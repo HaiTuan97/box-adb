@@ -32,3 +32,4 @@ pub use step::{ActionStep, load_steps};
 pub use summary::ReplaySummary;
 pub use targeting::{explicit_target, find_target, rewrite_pointer, target_at};
 pub use ui_target::UiTarget;
+pub(crate) use active::note_adb_server;

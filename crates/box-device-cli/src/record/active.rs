@@ -16,6 +16,7 @@ use crate::record::ui_target::UiTarget;
 struct Active {
     path: PathBuf,
     target: Option<UiTarget>,
+    adb_server: Option<String>,
 }
 
 thread_local! {
@@ -31,6 +32,15 @@ pub fn note_target(target: UiTarget) {
     ACTIVE.with(|slot| {
         if let Some(active) = slot.borrow_mut().as_mut() {
             active.target = Some(target);
+        }
+    });
+}
+
+/// Attach the actual ADB endpoint of a mode switch to its recording.
+pub(crate) fn note_adb_server(socket: String) {
+    ACTIVE.with(|slot| {
+        if let Some(active) = slot.borrow_mut().as_mut() {
+            active.adb_server = Some(socket);
         }
     });
 }
@@ -51,6 +61,7 @@ pub fn with_recording<T, E: Display>(
         *slot.borrow_mut() = Some(Active {
             path,
             target: None,
+            adb_server: None,
         })
     });
     let started = Instant::now();
@@ -88,6 +99,9 @@ impl Active {
         });
         if let Some(target) = self.target.take() {
             object["target"] = target.to_json();
+        }
+        if let Some(socket) = self.adb_server.take() {
+            object["adb_server"] = Value::String(socket);
         }
         match status {
             Ok(()) => object["ok"] = Value::Bool(true),

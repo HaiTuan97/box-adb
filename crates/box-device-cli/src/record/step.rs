@@ -11,6 +11,8 @@ use crate::record::ui_target::UiTarget;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ActionStep {
     pub argv: Vec<String>,
+    /// ADB socket selected during recording, when available.
+    pub adb_server: Option<String>,
     pub target: Option<UiTarget>,
     pub ok: Option<bool>,
     pub ms: f64,
@@ -63,8 +65,14 @@ impl ActionStep {
         if timeout_ms == 0 {
             return Err("timeout_ms must be > 0".to_owned());
         }
+        let adb_server = match value.get("adb_server") {
+            None => None,
+            Some(Value::String(socket)) if !socket.trim().is_empty() => Some(socket.clone()),
+            Some(_) => return Err("adb_server must be a non-empty socket string".to_owned()),
+        };
         Ok(Self {
             argv,
+            adb_server,
             target: value.get("target").and_then(UiTarget::from_json),
             ok: value.get("ok").and_then(Value::as_bool),
             ms: value.get("ms").and_then(Value::as_f64).unwrap_or(0.0),
