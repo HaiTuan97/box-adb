@@ -29,8 +29,14 @@ impl AdbClient {
     /// Unix socket path) are a configuration error instead of silently falling back
     /// to `127.0.0.1:5037`, which could target the wrong device.
     pub fn connect_default() -> Result<Self, AdbError> {
-        if let Ok(sock) = std::env::var("ADB_SERVER_SOCKET") {
-            return Self::new(parse_server_socket(&sock)?);
+        match std::env::var("ADB_SERVER_SOCKET") {
+            Ok(sock) => return Self::new(parse_server_socket(&sock)?),
+            Err(std::env::VarError::NotPresent) => {}
+            Err(std::env::VarError::NotUnicode(_)) => {
+                return Err(AdbError::Config(
+                    "ADB_SERVER_SOCKET must be valid UTF-8".to_owned(),
+                ));
+            }
         }
         let host = std::env::var("ANDROID_ADB_SERVER_ADDRESS")
             .ok()

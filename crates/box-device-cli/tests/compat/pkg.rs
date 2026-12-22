@@ -1,6 +1,38 @@
 use super::*;
 
 #[test]
+fn single_server_flag_resets_the_other_endpoint_component() {
+    let dir = TempDir::new("server-flag-defaults");
+    let mirror = dir.0.join("box-mirror");
+    fs::write(
+        &mirror,
+        "#!/bin/sh\nprintf '%s|%s|%s\\n' \"$ANDROID_ADB_SERVER_ADDRESS\" \"$ANDROID_ADB_SERVER_PORT\" \"${ADB_SERVER_SOCKET-unset}\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&mirror, fs::Permissions::from_mode(0o755)).unwrap();
+
+    for (flag, value, expected) in [
+        ("-P", "5038", "127.0.0.1|5038|unset\n"),
+        ("-H", "::1", "::1|5037|unset\n"),
+    ] {
+        let out = Command::new(BOX)
+            .env("BOX_ADB_MIRROR_PATH", &mirror)
+            .env("ANDROID_ADB_SERVER_ADDRESS", "inherited.example")
+            .env("ANDROID_ADB_SERVER_PORT", "5039")
+            .env("ADB_SERVER_SOCKET", "tcp:5040")
+            .args([flag, value, "mirror"])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&out.stdout), expected, "{flag}");
+    }
+}
+
+#[test]
 fn pkg1_global_dash_h_p_l_before_device_honors_custom_adb_server_and_validates_port() {
     use std::io::Read;
     use std::net::TcpListener;

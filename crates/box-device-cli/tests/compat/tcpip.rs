@@ -1,7 +1,72 @@
 use super::*;
 
+use std::ffi::OsStr;
 use std::net::TcpListener;
+use std::os::unix::ffi::OsStrExt;
 use std::thread;
+
+#[test]
+fn mode_switches_reject_conflicting_device_selectors() {
+    let dir = TempDir::new("mode-switch-conflict");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let socket = format!("tcp:{}", listener.local_addr().unwrap());
+    for args in [
+        &["tcpip", "5555", "PHONE_B"][..],
+        &["tcpip", "PHONE_B"][..],
+        &["usb", "PHONE_B"][..],
+    ] {
+        let out = Command::new(BOX)
+            .env("HOME", &dir.0)
+            .args(["-L", &socket, "-s", "PHONE_A"])
+            .args(args)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && stderr.contains("conflicting device selectors"),
+            "{args:?}: {stderr}"
+        );
+        while let Ok((mut stream, _)) = listener.accept() {
+            // The startup probe may connect, but must send no ADB request.
+            stream.set_nonblocking(false).unwrap();
+            assert_eq!(read_adb_request(&mut stream), None);
+        }
+    }
+}
+
+#[test]
+fn non_utf8_socket_is_rejected_without_connecting_to_fallback() {
+    let dir = TempDir::new("socket-non-utf8");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let invalid_socket = OsStr::from_bytes(b"tcp:\xff");
+    for via_env in [false, true] {
+        let mut cmd = Command::new(BOX);
+        cmd.env("HOME", &dir.0)
+            .env("ANDROID_ADB_SERVER_ADDRESS", "127.0.0.1")
+            .env(
+                "ANDROID_ADB_SERVER_PORT",
+                listener.local_addr().unwrap().port().to_string(),
+            )
+            .env_remove("ADB_SERVER_SOCKET");
+        if via_env {
+            cmd.env("ADB_SERVER_SOCKET", invalid_socket);
+        } else {
+            cmd.arg("-L").arg(invalid_socket);
+        }
+        let out = cmd.arg("usb").output().unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && stderr.contains("ADB_SERVER_SOCKET must be valid UTF-8"),
+            "{stderr}"
+        );
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+}
 
 #[test]
 fn tcpip_uses_first_numeric_arg_as_port_and_second_as_serial() {

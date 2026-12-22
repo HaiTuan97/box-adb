@@ -51,7 +51,7 @@ fn run() -> Result<(), String> {
     {
         let mut idx = 0usize;
         let mut pre_target: Option<OsString> = None;
-        let mut server_host: Option<String> = None;
+        let mut server_host: Option<OsString> = None;
         let mut server_port_raw: Option<String> = None;
         let mut server_socket: Option<OsString> = None;
         let mut route: Option<String> = None;
@@ -79,7 +79,7 @@ fn run() -> Result<(), String> {
                 pre_target = Some(OsString::from(val));
                 idx += 1;
             } else if cur == "-H" && idx + 1 < args.len() {
-                server_host = args[idx + 1].to_str().map(str::to_owned);
+                server_host = Some(args[idx + 1].clone());
                 idx += 2;
             } else if cur == "-P" && idx + 1 < args.len() {
                 server_port_raw = Some(args[idx + 1].to_string_lossy().into_owned());
@@ -96,21 +96,27 @@ fn run() -> Result<(), String> {
                 // SAFETY: single-threaded CLI entrypoint before spawning threads.
                 unsafe { env::set_var("ADB_SERVER_SOCKET", sock) };
             } else if server_host.is_some() || server_port_raw.is_some() {
-                // -H/-P describe a server endpoint, not a pinned socket: keep it possible
-                // to start a stopped local server at exactly that endpoint.
-                // SAFETY: single-threaded CLI entrypoint before spawning threads.
-                unsafe { env::remove_var("ADB_SERVER_SOCKET") };
-                if let Some(host) = server_host {
-                    // SAFETY: single-threaded CLI entrypoint before spawning threads.
-                    unsafe { env::set_var("ANDROID_ADB_SERVER_ADDRESS", host) };
-                }
-                if let Some(raw) = server_port_raw {
-                    let port: u16 = raw
+                let host = match server_host.as_deref() {
+                    Some(host) => host
+                        .to_str()
+                        .ok_or_else(|| "invalid ADB server host: expected UTF-8".to_owned())?,
+                    None => "127.0.0.1",
+                };
+                let port: u16 = match server_port_raw.as_deref() {
+                    Some(raw) => raw
                         .trim()
                         .parse()
-                        .map_err(|_| format!("invalid ADB server port: {raw}"))?;
-                    // SAFETY: single-threaded CLI entrypoint before spawning threads.
-                    unsafe { env::set_var("ANDROID_ADB_SERVER_PORT", port.to_string()) };
+                        .map_err(|_| format!("invalid ADB server port: {raw}"))?,
+                    None => 5037,
+                };
+                // -H/-P describe a server endpoint, not a pinned socket: keep it possible
+                // to start a stopped local server at exactly that endpoint. Set both
+                // components so inherited variables cannot change the omitted one.
+                // SAFETY: single-threaded CLI entrypoint before spawning threads.
+                unsafe {
+                    env::remove_var("ADB_SERVER_SOCKET");
+                    env::set_var("ANDROID_ADB_SERVER_ADDRESS", host);
+                    env::set_var("ANDROID_ADB_SERVER_PORT", port.to_string());
                 }
             }
             let rest = args.split_off(idx);
