@@ -49,3 +49,16 @@ fn tcpip_rejects_port_zero() {
     let client = AdbClient::new("127.0.0.1:1").unwrap();
     assert!(client.tcpip("TEST", 0).is_err());
 }
+
+#[test]
+fn server_socket_parser_accepts_port_only_and_rejects_paths() {
+    use crate::client::parse_server_socket;
+
+    assert_eq!(parse_server_socket("tcp:5038").unwrap(), "127.0.0.1:5038");
+    assert_eq!(parse_server_socket("tcp::5038").unwrap(), "127.0.0.1:5038");
+    assert_eq!(
+        parse_server_socket("tcp:localhost:5038").unwrap(),
+        "localhost:5038"
+    );
+    assert!(parse_server_socket("/tmp/adb.sock").is_err());
+}

@@ -69,11 +69,21 @@ pub fn ensure_adb_server() -> Result<(), String> {
         let socket = env::var("ADB_SERVER_SOCKET").unwrap_or_default();
         return Err(format!(
             "cannot reach ADB server at {socket:?}; refusing to fall back to the default server \
-             (unset ADB_SERVER_SOCKET or fix the -L/-P value)"
+             (unset ADB_SERVER_SOCKET or fix the -L value)"
+        ));
+    }
+    if !client.addr().ip().is_loopback() {
+        return Err(format!(
+            "cannot reach ADB server at {}; refusing to start a local server for a remote address",
+            client.addr()
         ));
     }
     let adb = platform_adb().map_err(|e| format!("ADB server is not running and {e}"))?;
-    let status = Command::new(&adb)
+    let mut command = Command::new(&adb);
+    if client.addr().port() != 5037 {
+        command.arg("-P").arg(client.addr().port().to_string());
+    }
+    let status = command
         .arg("start-server")
         .status()
         .map_err(|e| format!("start ADB server with {}: {e}", adb.display()))?;
