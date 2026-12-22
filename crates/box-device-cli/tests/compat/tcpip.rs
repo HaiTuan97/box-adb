@@ -459,6 +459,7 @@ fn tcpip_starts_the_local_adb_server_when_it_is_not_running() {
         )
         .env("ANDROID_ADB_SERVER_ADDRESS", "127.0.0.1")
         .env("ANDROID_ADB_SERVER_PORT", "5037")
+        .env_remove("ANDROID_SERIAL")
         .args(["-P", &port.to_string(), "tcpip", "5555"])
         .output()
         .unwrap();
@@ -536,6 +537,7 @@ fn tcpip_requires_selector_with_multiple_transports() {
     let out = Command::new(BOX)
         .env("HOME", &dir.0)
         .env_remove("ANDROID_ADB_SERVER_ADDRESS")
+        .env_remove("ANDROID_SERIAL")
         .args(["-P", &port.to_string(), "tcpip", "5555"])
         .output()
         .unwrap();
@@ -573,7 +575,8 @@ fn tcpip_supports_port_only_socket_specifications() {
         cmd.env("HOME", &dir.0)
             .env_remove("ADB_SERVER_SOCKET")
             .env_remove("ANDROID_ADB_SERVER_ADDRESS")
-            .env_remove("ANDROID_ADB_SERVER_PORT");
+            .env_remove("ANDROID_ADB_SERVER_PORT")
+            .env_remove("ANDROID_SERIAL");
         if via_env {
             cmd.env("ADB_SERVER_SOCKET", &socket);
         } else {

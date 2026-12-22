@@ -18,9 +18,50 @@ fn opt_step1_init_scripts_cover_zsh_bash_and_powershell() {
             stdout.contains(needle),
             "init {sh} missing {needle:?}, got: {stdout}"
         );
+        if sh == "powershell" {
+            assert!(stdout.contains("(Test-BoxAdbModeSwitch -CommandArgs $Args)"));
+            assert!(stdout.contains("$arg -cin @(\"tcpip\", \"usb\")"));
+        }
     }
     let bad = Command::new(BOX).args(["init", "fish"]).output().unwrap();
     assert!(!bad.status.success());
+}
+
+#[test]
+fn unix_shell_hooks_bypass_the_daemon_for_mode_switches() {
+    let dir = TempDir::new("shell-mode-switch");
+    let fake = dir.0.join("box-adb");
+    fs::write(&fake, "#!/bin/sh\nprintf 'exe: %s\\n' \"$*\"\n").unwrap();
+    fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
+    for sh in ["bash", "zsh"] {
+        let Some(shell) = ["/bin", "/usr/bin"]
+            .into_iter()
+            .map(|dir| Path::new(dir).join(sh))
+            .find(|path| path.is_file())
+        else {
+            continue;
+        };
+        let out = Command::new(shell)
+            .env("PATH", &dir.0)
+            .env("BOX_TEST_BIN", BOX)
+            .env("BOX_TEST_SHELL", sh)
+            .args(["-c", r#"
+eval "$("$BOX_TEST_BIN" init "$BOX_TEST_SHELL")"
+_box_adb_connect() { printf 'daemon\n'; return 1; }
+box-adb device usb
+box-adb -s phone device --transport native tcpip 5555
+box-adb --serial=phone device --serial phone usb
+box-adb device type usb
+"#])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{sh}: {}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "exe: device usb\nexe: -s phone device --transport native tcpip 5555\nexe: --serial=phone device --serial phone usb\ndaemon\nexe: device type usb\n",
+            "{sh}"
+        );
+    }
 }
 
 #[test]
