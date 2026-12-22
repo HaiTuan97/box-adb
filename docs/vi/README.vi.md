@@ -32,6 +32,8 @@ ADB được viết lại bằng Rust để giảm độ trễ của CLI. Dự �
 
 ## Tính năng đã phát hành
 
+![box-adb — Biến AI thành Trợ lý bấm điện thoại thay bạn (31 kỹ năng)](../../pr-images/box-adb-pr-4-mcp-wide_vi.png)
+
 > **Vì sao chuyển từ `adb` + `scrcpy` sang `box-adb`:** một bộ công cụ Rust giữ phiên nóng thay thế hoàn toàn cảnh chờ khởi động tiến trình, kịch bản tap toạ độ dễ gãy và việc phải ghép nhiều tool rời rạc. Danh sách đầy đủ: [`FEATURES.vi.md`](FEATURES.vi.md) · [`FEATURES.md`](../FEATURES.md).
 
 - **Đọc UI dưới 4 ms & chụp màn hình 1.5 ms** — daemon thường trú + shared memory (`dump-ui`, `find-text`, `tap-text`), tự động fallback sang `uiautomator`/ADB khi máy chưa có agent.

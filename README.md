@@ -32,6 +32,8 @@ It is built for teams that drive real Android phones from a Mac: Pixel 5 (`redfi
 
 ## Released features
 
+![box-adb — Turn AI into your hands-free Android Assistant (31 skills)](pr-images/box-adb-pr-4-mcp-wide_en.png)
+
 > **Why teams switch from `adb` + `scrcpy`:** one warm Rust toolkit replaces slow process spawns, brittle coordinate taps, and separate mirroring/agent scripts. Full checklist: [`FEATURES.md`](docs/FEATURES.md) · [`FEATURES.vi.md`](docs/vi/FEATURES.vi.md).
 
 - **Sub-4 ms UI & 1.5 ms frames** — resident daemon + shared-memory screenshots (`dump-ui`, `find-text`, `tap-text`) with automatic `uiautomator`/ADB fallback when an agent isn't installed.
