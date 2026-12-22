@@ -38,6 +38,11 @@ impl AdbClient {
             .map(str::trim)
             .filter(|h| !h.is_empty())
             .unwrap_or("127.0.0.1");
+        let host = host
+            .strip_prefix('[')
+            .and_then(|host| host.strip_suffix(']'))
+            .filter(|host| host.contains(':'))
+            .unwrap_or(host);
         let port = match server_env("ANDROID_ADB_SERVER_PORT")?.as_deref() {
             Some(raw) if !raw.trim().is_empty() => raw.trim().parse::<u16>().map_err(|_| {
                 AdbError::Config(format!("invalid ANDROID_ADB_SERVER_PORT {raw:?}"))

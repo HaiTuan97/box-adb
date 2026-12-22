@@ -4,9 +4,27 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use box_adb::{AdbClient, Transport};
+use box_adb::{AdbClient, DeviceInfo};
 
 use crate::target::{parse_wlan_ip, pick_serial};
+
+pub(crate) fn print_devices(devices: Vec<DeviceInfo>, aliases: &BTreeMap<String, String>) {
+    for d in devices {
+        let alias = aliases
+            .iter()
+            .find(|(_, v)| *v == &d.serial)
+            .map(|(k, _)| k.as_str())
+            .unwrap_or("-");
+        println!(
+            "{}\t{}\t{:?}\tmodel={}\tdevice={}",
+            alias,
+            d.serial,
+            d.state,
+            d.model.as_deref().unwrap_or("-"),
+            d.device.as_deref().unwrap_or("-")
+        );
+    }
+}
 
 pub(crate) fn run(
     client: &AdbClient,
@@ -14,32 +32,9 @@ pub(crate) fn run(
     global_target: Option<&str>,
     aliases: &BTreeMap<String, String>,
     prog: &str,
-    transport: Transport,
 ) -> Result<(), String> {
     let cmd = args.first().map(String::as_str).unwrap_or("help");
     match cmd {
-        "devices" => {
-            let devices = if transport == Transport::Native {
-                client.list_devices().map_err(|e| e.to_string())?
-            } else {
-                transport.devices().map_err(|e| e.to_string())?
-            };
-            for d in devices {
-                let alias = aliases
-                    .iter()
-                    .find(|(_, v)| *v == &d.serial)
-                    .map(|(k, _)| k.as_str())
-                    .unwrap_or("-");
-                println!(
-                    "{}\t{}\t{:?}\tmodel={}\tdevice={}",
-                    alias,
-                    d.serial,
-                    d.state,
-                    d.model.as_deref().unwrap_or("-"),
-                    d.device.as_deref().unwrap_or("-")
-                );
-            }
-        }
         "pair" => {
             let addr = args.get(1).ok_or_else(|| format!("usage: {prog} pair <ip:port> <code>"))?;
             let code = args.get(2).ok_or_else(|| format!("usage: {prog} pair <ip:port> <code>"))?;

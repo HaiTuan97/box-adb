@@ -38,6 +38,81 @@ fn mirror_passes_the_selected_socket_to_an_external_executable() {
 }
 
 #[test]
+fn bracketed_ipv6_server_host_reaches_the_selected_device_server() {
+    let Ok(listener) = TcpListener::bind("[::1]:0") else {
+        return;
+    };
+    let port = listener.local_addr().unwrap().port().to_string();
+    let worker = thread::spawn(move || {
+        let (mut stream, request) = accept_adb_request(&listener);
+        assert_eq!(request, "host:devices-l");
+        stream.write_all(b"OKAY000bSER\tdevice\n").unwrap();
+    });
+    let out = Command::new(BOX)
+        .args([
+            "-H",
+            "[::1]",
+            "-P",
+            &port,
+            "device",
+            "--transport",
+            "native",
+            "devices",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("SER"));
+    worker.join().unwrap();
+}
+
+#[test]
+fn legacy_device_listing_leaves_unix_socket_validation_to_platform_tools() {
+    let dir = TempDir::new("legacy-devices-socket");
+    let adb = dir.0.join("adb");
+    fs::write(
+        &adb,
+        r#"#!/bin/sh
+[ "$ADB_SERVER_SOCKET" = 'localfilesystem:/tmp/box-adb-legacy.sock' ] || exit 98
+[ "$*" = 'devices -l' ] || exit 99
+printf 'List of devices attached\nSER\tdevice\n'
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&adb, fs::Permissions::from_mode(0o755)).unwrap();
+    let out = Command::new(BOX)
+        .env("HOME", &dir.0)
+        .env("BOX_ADB_ADB_PATH", &adb)
+        .args([
+            "-L",
+            "localfilesystem:/tmp/box-adb-legacy.sock",
+            "device",
+            "--transport",
+            "legacy-cli",
+            "devices",
+        ])
+        .output()
+        .unwrap();
+    if out.status.success() {
+        assert!(String::from_utf8_lossy(&out.stdout).contains("SER"));
+    } else {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            std::env::var_os("BOX_TEST_REQUIRE_LEGACY_CLI").is_none(),
+            "{stderr}"
+        );
+        assert!(
+            stderr.contains("LegacyCli is not enabled in this build"),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
 fn pkg1_global_dash_h_p_l_before_device_honors_custom_adb_server_and_validates_port() {
     use std::io::Read;
     use std::net::TcpListener;

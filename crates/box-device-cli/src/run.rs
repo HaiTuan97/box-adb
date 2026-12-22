@@ -7,7 +7,7 @@ use std::process;
 use std::thread;
 use std::time::Duration;
 
-use box_adb::{AdbClient, default_alias_path, load_aliases_checked};
+use box_adb::{AdbClient, Transport, default_alias_path, load_aliases_checked};
 use box_ui::UiNode;
 
 use crate::alias::save_aliases;
@@ -141,14 +141,29 @@ fn run_with_prog_inner(
         return Ok(());
     }
 
+    if cmd == "devices" {
+        let devices = match (parsed.transport, recorded_server) {
+            (Transport::Native, Some(socket)) => {
+                AdbClient::connect_socket(socket).and_then(|client| client.list_devices())
+            }
+            (transport, None) => transport.devices(),
+            (_, Some(_)) => {
+                return Err("device listing with a recorded ADB endpoint requires the native transport".to_owned());
+            }
+        }
+        .map_err(|error| error.to_string())?;
+        commands::print_devices(devices, &aliases);
+        return Ok(());
+    }
+
     let client = match recorded_server {
         Some(socket) => AdbClient::connect_socket(socket),
         None => AdbClient::connect_default(),
     }
     .map_err(|e| e.to_string())?;
     match cmd {
-        "devices" | "pair" | "connect" | "status" | "apps" | "launch" | "ls" | "pull" => {
-            commands::run_device(&client, args, global_target, &aliases, prog, parsed.transport)?
+        "pair" | "connect" | "status" | "apps" | "launch" | "ls" | "pull" => {
+            commands::run_device(&client, args, global_target, &aliases, prog)?
         }
         "dump-ui" | "find-text" | "force-stop" | "stop" | "push" | "screenshot" | "screencap"
         | "tap" | "swipe" | "key" | "logcat" => {
