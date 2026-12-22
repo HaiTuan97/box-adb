@@ -144,7 +144,12 @@ fn unix_socket_mode_switches_forward_the_selected_endpoint_and_device() {
     let fake_adb = dir.0.join("adb");
     fs::write(
         &fake_adb,
-        "#!/bin/sh\nprintf '%s\\n' \"${ADB_SERVER_SOCKET-unset}\" \"$@\"\n",
+        r#"#!/bin/sh
+case "$*" in
+  '-s SER get-serialno') printf 'SER\n' ;;
+  *) printf '%s\n' "${ADB_SERVER_SOCKET-unset}" "$@" ;;
+esac
+"#,
     )
     .unwrap();
     fs::set_permissions(&fake_adb, fs::Permissions::from_mode(0o755)).unwrap();

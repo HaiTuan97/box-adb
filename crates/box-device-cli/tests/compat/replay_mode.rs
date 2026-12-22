@@ -3,7 +3,7 @@ use super::*;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 fn mock_usb_switch(listener: TcpListener) -> thread::JoinHandle<()> {
     thread::spawn(move || {
@@ -40,8 +40,12 @@ fn replay_uses_the_recorded_tcp_endpoint_even_if_the_current_server_differs() {
     let fallback = TcpListener::bind("127.0.0.1:0").unwrap();
     fallback.set_nonblocking(true).unwrap();
     let fallback_socket = format!("tcp:{}", fallback.local_addr().unwrap());
+    let cfg_dir = dir.0.join(".config/box-adb");
+    fs::create_dir_all(&cfg_dir).unwrap();
+    let aliases = cfg_dir.join("devices.conf");
 
     for via_socket_flag in [false, true] {
+        fs::write(&aliases, "original=SER\n").unwrap();
         let recording = dir.0.join(format!("mode-{via_socket_flag}.jsonl"));
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
@@ -50,26 +54,33 @@ fn replay_uses_the_recorded_tcp_endpoint_even_if_the_current_server_differs() {
         let mut record = command(&dir);
         record
             .env("ADB_SERVER_SOCKET", &fallback_socket)
-            .env("BOX_ADB_RECORD", &recording)
-            .env("ANDROID_SERIAL", OsStr::from_bytes(b"\xff"));
+            .env("BOX_ADB_RECORD", &recording);
         if via_socket_flag {
-            record.args(["-L", &socket]);
+            record
+                .env("ANDROID_SERIAL", OsStr::from_bytes(b"\xff"))
+                .args(["-L", &socket, "-s", "original"]);
         } else {
             record.args(["-H", "127.0.0.1", "-P", &port]);
         }
         let server = mock_usb_switch(listener.try_clone().unwrap());
-        let out = record.args(["-s", "SER", "usb"]).output().unwrap();
+        let out = record.arg("usb").output().unwrap();
         assert!(
             out.status.success(),
             "{}",
             String::from_utf8_lossy(&out.stderr)
         );
         server.join().unwrap();
-        assert_eq!(read_record(&recording)["adb_server"], socket);
+        let step = read_record(&recording);
+        assert_eq!(step["adb_server"], socket);
+        assert_eq!(step["adb_serial"], "SER");
+        // Both the original alias and a new alias named like the physical serial
+        // now point elsewhere. Neither they nor ANDROID_SERIAL may override it.
+        fs::write(&aliases, "original=OTHER\nSER=OTHER\n").unwrap();
 
-        let server = mock_usb_switch(listener);
+        let server = mock_usb_switch(listener.try_clone().unwrap());
         let out = command(&dir)
             .env("ADB_SERVER_SOCKET", &fallback_socket)
+            .env("ANDROID_SERIAL", "OTHER")
             .args(["replay", "--exact"])
             .arg(&recording)
             .output()
@@ -80,6 +91,28 @@ fn replay_uses_the_recorded_tcp_endpoint_even_if_the_current_server_differs() {
             String::from_utf8_lossy(&out.stderr)
         );
         server.join().unwrap();
+
+        let list_listener = listener.try_clone().unwrap();
+        let server = thread::spawn(move || {
+            let (mut stream, request) = accept_adb_request(&list_listener);
+            assert_eq!(request, "host:devices-l");
+            stream.write_all(b"OKAY000dOTHER\tdevice\n").unwrap();
+        });
+        let missing = command(&dir)
+            .env("ADB_SERVER_SOCKET", &fallback_socket)
+            .env("ANDROID_SERIAL", "OTHER")
+            .args(["replay", "--exact"])
+            .arg(&recording)
+            .output()
+            .unwrap();
+        assert!(!missing.status.success());
+        assert!(String::from_utf8_lossy(&missing.stderr).contains("device 'SER' not found"));
+        server.join().unwrap();
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        drop(listener);
 
         let unavailable = command(&dir)
             .env("ADB_SERVER_SOCKET", &fallback_socket)
@@ -104,7 +137,13 @@ fn replay_uses_the_recorded_unix_endpoint_from_a_different_directory() {
     let fake_adb = dir.0.join("adb");
     fs::write(
         &fake_adb,
-        "#!/bin/sh\nprintf '%s\\n' \"$ADB_SERVER_SOCKET\" \"$@\"\n",
+        r#"#!/bin/sh
+case "$*" in
+  get-serialno|'-s SER get-serialno') printf '%s\n' "${BOX_TEST_SERIAL:-SER}" ;;
+  '-s SER usb') printf '%s\n' "$ADB_SERVER_SOCKET" "$@" ;;
+  *) exit 99 ;;
+esac
+"#,
     )
     .unwrap();
     fs::set_permissions(&fake_adb, fs::Permissions::from_mode(0o755)).unwrap();
@@ -115,14 +154,7 @@ fn replay_uses_the_recorded_unix_endpoint_from_a_different_directory() {
         .current_dir(&dir.0)
         .env("BOX_ADB_ADB_PATH", &fake_adb)
         .env("BOX_ADB_RECORD", &record_path)
-        .args([
-            "-L",
-            "localfilesystem:recorded.sock",
-            "device",
-            "-s",
-            "SER",
-            "usb",
-        ])
+        .args(["-L", "localfilesystem:recorded.sock", "device", "usb"])
         .output()
         .unwrap();
     assert!(
@@ -130,16 +162,21 @@ fn replay_uses_the_recorded_unix_endpoint_from_a_different_directory() {
         "{}",
         String::from_utf8_lossy(&recorded.stderr)
     );
-    assert_eq!(read_record(&record_path)["adb_server"], socket);
+    let step = read_record(&record_path);
+    assert_eq!(step["adb_server"], socket);
+    assert_eq!(step["adb_serial"], "SER");
 
-    let replayed = command(&dir)
-        .current_dir(&other_dir.0)
-        .env("BOX_ADB_ADB_PATH", &fake_adb)
-        .env("ADB_SERVER_SOCKET", "localfilesystem:other.sock")
-        .args(["replay", "--quiet"])
-        .arg(&record_path)
-        .output()
-        .unwrap();
+    let replay = || {
+        let mut cmd = command(&dir);
+        cmd.current_dir(&other_dir.0)
+            .env("BOX_ADB_ADB_PATH", &fake_adb)
+            .env("ADB_SERVER_SOCKET", "localfilesystem:other.sock")
+            .env("ANDROID_SERIAL", "OTHER")
+            .args(["replay", "--quiet"])
+            .arg(&record_path);
+        cmd
+    };
+    let replayed = replay().output().unwrap();
     assert!(
         replayed.status.success(),
         "{}",
@@ -149,34 +186,70 @@ fn replay_uses_the_recorded_unix_endpoint_from_a_different_directory() {
         String::from_utf8_lossy(&replayed.stdout),
         format!("{socket}\n-s\nSER\nusb\n")
     );
+
+    let changed = replay().env("BOX_TEST_SERIAL", "OTHER").output().unwrap();
+    assert!(!changed.status.success());
+    assert!(String::from_utf8_lossy(&changed.stderr).contains("refusing to switch ADB mode"));
+    assert!(changed.stdout.is_empty());
 }
 
 #[test]
-fn legacy_mode_switch_without_a_recorded_endpoint_is_not_sent() {
+fn legacy_mode_switch_missing_the_endpoint_or_serial_is_not_sent() {
     let dir = TempDir::new("replay-mode-legacy");
     let recording = dir.0.join("legacy.jsonl");
-    fs::write(
-        &recording,
-        "{\"argv\":[\"-s\",\"SER\",\"usb\"],\"ok\":true}\n",
-    )
-    .unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
-    let out = command(&dir)
-        .env(
-            "ADB_SERVER_SOCKET",
-            format!("tcp:{}", listener.local_addr().unwrap()),
-        )
-        .args(["replay", "--exact"])
-        .arg(recording)
-        .output()
-        .unwrap();
-    assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("no ADB server endpoint"));
-    assert_eq!(
-        listener.accept().unwrap_err().kind(),
-        io::ErrorKind::WouldBlock
-    );
+    let endpoint = format!("tcp:{}", listener.local_addr().unwrap());
+    let mut step = json!({"argv": ["-s", "SER", "usb"], "ok": true});
+    for missing in ["ADB server endpoint", "ADB device serial"] {
+        fs::write(&recording, step.to_string()).unwrap();
+        let out = command(&dir)
+            .env("ADB_SERVER_SOCKET", &endpoint)
+            .args(["replay", "--exact"])
+            .arg(&recording)
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).contains(&format!("no {missing}")));
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        step["adb_server"] = json!(endpoint);
+    }
+}
+
+#[test]
+fn unix_wait_or_expect_fails_before_any_command_is_sent() {
+    let dir = TempDir::new("replay-unix-guard");
+    let fake_adb = dir.0.join("adb");
+    let marker = dir.0.join("adb-called");
+    fs::write(&fake_adb, "#!/bin/sh\n: > \"$BOX_TEST_MARKER\"\n").unwrap();
+    fs::set_permissions(&fake_adb, fs::Permissions::from_mode(0o755)).unwrap();
+    let recording = dir.0.join("guarded.jsonl");
+    for guard in ["wait", "expect"] {
+        let mut step = json!({
+            "argv": ["usb"],
+            "adb_server": "localfilesystem:/tmp/box-adb-guarded.sock",
+            "adb_serial": "SER"
+        });
+        step[guard] = json!({"ui": {"text_contains": "ready"}});
+        fs::write(&recording, step.to_string()).unwrap();
+        let out = command(&dir)
+            .env("BOX_ADB_ADB_PATH", &fake_adb)
+            .env("BOX_TEST_MARKER", &marker)
+            .args(["replay", "--exact"])
+            .arg(&recording)
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{guard}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains("cannot evaluate wait/expect before execution"),
+            "{stderr}"
+        );
+        assert!(!marker.exists(), "{guard} invoked Platform Tools");
+    }
 }
 
 #[test]

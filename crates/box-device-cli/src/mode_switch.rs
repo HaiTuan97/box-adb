@@ -6,22 +6,35 @@ use std::env;
 use std::ffi::OsString;
 use std::num::NonZeroU16;
 use std::path::Path;
+use std::process::Command;
 
 use box_adb::AdbClient;
 
-use crate::record::note_adb_server;
+use crate::record::{is_active, note_adb_target};
 use crate::server::{ensure_adb_server, platform_adb_command};
 use crate::target::pick_serial_for_mode_switch;
+
+pub(crate) struct RecordedTarget<'a> {
+    pub server: &'a str,
+    pub serial: &'a str,
+}
 
 pub(crate) fn run(
     prog: &str,
     args: &[String],
     target_flags: &[&str],
     aliases: &BTreeMap<String, String>,
-    recorded_server: Option<&str>,
+    recorded: Option<RecordedTarget<'_>>,
 ) -> Result<(), String> {
-    let mode = parse_mode_switch(prog, args, target_flags, aliases)?;
-    let env_target = if mode.target.is_none() {
+    let recorded_server = recorded.as_ref().map(|target| target.server);
+    let recorded_serial = recorded.as_ref().map(|target| target.serial);
+    let selectors = if recorded.is_some() {
+        &[]
+    } else {
+        target_flags
+    };
+    let mode = parse_mode_switch(prog, args, selectors, aliases)?;
+    let env_target = if recorded_serial.is_none() && mode.target.is_none() {
         match env::var("ANDROID_SERIAL") {
             Ok(target) if !target.is_empty() => Some(target),
             Ok(_) | Err(env::VarError::NotPresent) => None,
@@ -32,7 +45,7 @@ pub(crate) fn run(
     } else {
         None
     };
-    let target = mode.target.or(env_target.as_deref());
+    let target = recorded_serial.or(mode.target).or(env_target.as_deref());
 
     let inherited_server = if recorded_server.is_none() {
         env::var("ADB_SERVER_SOCKET").ok()
@@ -43,21 +56,31 @@ pub(crate) fn run(
     if let Some(server) = server
         && let Some(socket) = unix_server_socket(server, recorded_server.is_some())?
     {
-        note_adb_server(socket.to_string());
-        let mut forwarded = Vec::new();
-        if let Some(target) = target {
-            forwarded.extend([
-                OsString::from("-s"),
-                OsString::from(target_serial(target, aliases)),
-            ]);
-        }
-        forwarded.push(OsString::from(&args[0]));
+        let selector = if recorded_serial.is_some() {
+            target
+        } else {
+            target.map(|target| target_serial(target, aliases))
+        };
+        let serial = if is_active() || recorded_serial.is_some() {
+            let serial = query_unix_serial(&socket, selector, aliases)?;
+            if let Some(expected) = recorded_serial
+                && serial != expected
+            {
+                return Err(format!(
+                    "recorded device {expected:?} resolved to {serial:?}; refusing to switch ADB mode"
+                ));
+            }
+            note_adb_target(socket.to_string(), &serial);
+            Some(serial)
+        } else {
+            None
+        };
+        let mut command = unix_adb_command(&socket, serial.as_deref().or(selector), aliases)?;
+        command.arg(&args[0]);
         if let Some(port) = mode.port {
-            forwarded.push(OsString::from(port.to_string()));
+            command.arg(port.to_string());
         }
-        let status = platform_adb_command(forwarded, aliases)?
-            .env("ADB_SERVER_SOCKET", socket.as_ref())
-            .env_remove("ANDROID_SERIAL")
+        let status = command
             .status()
             .map_err(|error| format!("launch Platform Tools adb: {error}"))?;
         return if status.success() {
@@ -75,12 +98,20 @@ pub(crate) fn run(
         None => AdbClient::connect_default(),
     }
     .map_err(|e| e.to_string())?;
-    note_adb_server(format!("tcp:{}", client.addr()));
     ensure_adb_server(
         &client,
         recorded_server.is_some() || box_adb::server_socket_is_explicit(),
     )?;
+    let literal_aliases = BTreeMap::new();
+    let aliases = if recorded_serial.is_some() {
+        &literal_aliases
+    } else {
+        aliases
+    };
     let serial = pick_serial_for_mode_switch(&client, target, aliases)?;
+    if is_active() {
+        note_adb_target(format!("tcp:{}", client.addr()), &serial);
+    }
     let message = match mode.port {
         Some(port) => client.tcpip(&serial, port),
         None => client.usb(&serial),
@@ -90,6 +121,49 @@ pub(crate) fn run(
         println!("{message}");
     }
     Ok(())
+}
+
+fn unix_adb_command(
+    socket: &str,
+    selector: Option<&str>,
+    aliases: &BTreeMap<String, String>,
+) -> Result<Command, String> {
+    let args = selector
+        .map(|selector| vec![OsString::from("-s"), OsString::from(selector)])
+        .unwrap_or_default();
+    let mut command = platform_adb_command(args, aliases)?;
+    command
+        .env("ADB_SERVER_SOCKET", socket)
+        .env_remove("ANDROID_SERIAL");
+    Ok(command)
+}
+
+fn query_unix_serial(
+    socket: &str,
+    selector: Option<&str>,
+    aliases: &BTreeMap<String, String>,
+) -> Result<String, String> {
+    let output = unix_adb_command(socket, selector, aliases)?
+        .arg("get-serialno")
+        .output()
+        .map_err(|error| format!("query device serial through Platform Tools adb: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "Platform Tools adb get-serialno exited with {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    let serial = std::str::from_utf8(&output.stdout)
+        .map_err(|_| "Platform Tools adb returned a non-UTF-8 serial".to_owned())?
+        .trim_end_matches(['\r', '\n']);
+    if serial.is_empty()
+        || serial == "unknown"
+        || serial.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err("Platform Tools adb did not return a device serial".to_owned());
+    }
+    Ok(serial.to_owned())
 }
 
 fn unix_server_socket(socket: &str, replaying: bool) -> Result<Option<Cow<'_, str>>, String> {
